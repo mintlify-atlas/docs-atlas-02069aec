@@ -1,0 +1,103 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Typed Fetch",
+  "projectDescription": "Privacy-first status-aware typed fetch with type generation from response shapes",
+  "theme": "palm",
+  "primaryColor": "#de9924",
+  "lightColor": "#364e6f",
+  "darkColor": "#b2c0cf",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/how-it-works",
+              "concepts/type-generation",
+              "concepts/status-aware-types",
+              "concepts/privacy-first"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/basic-usage",
+              "guides/cli-commands",
+              "guides/configuration",
+              "guides/browser-usage",
+              "guides/development-workflow",
+              "guides/vscode-extension"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core API",
+            "pages": [
+              "api/typed-fetch",
+              "api/types",
+              "api/result-object"
+            ]
+          },
+          {
+            "group": "Programmatic API",
+            "pages": [
+              "api/generate-types",
+              "api/check-types",
+              "api/start-listener",
+              "api/browser-registry"
+            ]
+          },
+          {
+            "group": "CLI Reference",
+            "pages": [
+              "cli/init",
+              "cli/generate",
+              "cli/check",
+              "cli/clean",
+              "cli/listen"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Type-safe fetch wrapper with automatic TypeScript type generation",
+    "Status-aware result types with intelligent narrowing",
+    "Privacy-first design with strict privacy mode by default",
+    "Development listener server for real-time type updates",
+    "Browser and Node.js support with sync capabilities",
+    "CLI tools for managing generated types",
+    "VS Code extension integration"
+  ],
+  "publicApiSurface": [
+    "typedFetch(input, init, options)",
+    "tFetch(input, init, options)",
+    "generateTypes(config, options)",
+    "checkTypes(config, options)",
+    "cleanArtifacts(config, options, args)",
+    "startListener(options)",
+    "loadBrowserRegistry(key)",
+    "saveBrowserRegistry(key, registry)",
+    "clearBrowserRegistry(key)",
+    "CLI: typed-fetch init",
+    "CLI: typed-fetch generate",
+    "CLI: typed-fetch check",
+    "CLI: typed-fetch clean",
+    "CLI: typed-fetch listen"
+  ]
+}

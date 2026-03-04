@@ -57,7 +57,7 @@ function checkTypes(
 ### Basic Usage
 
 ```typescript
-import { checkTypes } from "@phumudzo/typed-fetch/generator";
+import { checkTypes } from "@phumudzo/typed-fetch";
 
 const result = checkTypes();
 
@@ -73,7 +73,7 @@ console.log("Types are up to date!");
 ### CI/CD Integration
 
 ```typescript
-import { checkTypes } from "@phumudzo/typed-fetch/generator";
+import { checkTypes } from "@phumudzo/typed-fetch";
 
 // In your CI script
 const { ok, outputPath } = checkTypes();
@@ -89,7 +89,7 @@ if (!ok) {
 ### With Config Overrides
 
 ```typescript
-import { checkTypes } from "@phumudzo/typed-fetch/generator";
+import { checkTypes } from "@phumudzo/typed-fetch";
 
 // Check types with custom paths
 const result = checkTypes({
@@ -105,7 +105,7 @@ if (!result.ok) {
 ### Pre-commit Hook
 
 ```typescript
-import { checkTypes, generateTypes } from "@phumudzo/typed-fetch/generator";
+import { checkTypes, generateTypes } from "@phumudzo/typed-fetch";
 
 // Auto-generate if out of sync
 const check = checkTypes();
@@ -151,7 +151,7 @@ Prevent pushing code with stale types:
 
 ```typescript
 // .git/hooks/pre-push
-import { checkTypes } from "@phumudzo/typed-fetch/generator";
+import { checkTypes } from "@phumudzo/typed-fetch";
 
 if (!checkTypes().ok) {
   console.error("Generated types are out of sync!");
@@ -164,7 +164,7 @@ if (!checkTypes().ok) {
 Monitor and auto-regenerate during development:
 
 ```typescript
-import { checkTypes, generateTypes } from "@phumudzo/typed-fetch/generator";
+import { checkTypes, generateTypes } from "@phumudzo/typed-fetch";
 import { watch } from "fs";
 
 watch(".typed-fetch/registry.json", () => {

@@ -26,7 +26,7 @@ function loadBrowserRegistry(storageKey: string): Registry
 **Usage:**
 
 ```typescript
-import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch";
 
 const registry = loadBrowserRegistry("__typed_fetch_registry__");
 console.log(`Loaded ${Object.keys(registry.endpoints).length} endpoints`);
@@ -56,7 +56,7 @@ function saveBrowserRegistry(storageKey: string, registry: Registry): void
 import { 
   saveBrowserRegistry,
   loadBrowserRegistry 
-} from "@phumudzo/typed-fetch/core/browser-registry";
+} from "@phumudzo/typed-fetch";
 
 const registry = loadBrowserRegistry("__typed_fetch_registry__");
 
@@ -92,11 +92,39 @@ function clearBrowserRegistry(storageKey: string): void
 **Usage:**
 
 ```typescript
-import { clearBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+import { clearBrowserRegistry } from "@phumudzo/typed-fetch";
 
 // Clear all stored registry data
 clearBrowserRegistry("__typed_fetch_registry__");
 console.log("Registry cleared");
+
+### hasLocalStorage()
+
+Checks if localStorage is available in the current environment.
+
+```typescript
+function hasLocalStorage(): boolean
+```
+
+**Returns:** `true` if localStorage is available, `false` otherwise (e.g., in Node.js, SSR contexts, or when storage is disabled).
+
+**Usage:**
+
+```typescript
+import { hasLocalStorage } from "@phumudzo/typed-fetch";
+
+if (hasLocalStorage()) {
+  // Safe to use browser registry functions
+  const registry = loadBrowserRegistry("__typed_fetch_registry__");
+} else {
+  console.log("localStorage not available");
+}
+```
+
+This is useful for:
+- **SSR/SSG frameworks**: Check availability before accessing localStorage
+- **Universal code**: Write code that works in both Node.js and browser
+- **Feature detection**: Gracefully handle environments without localStorage
 ```
 
 ## Registry Type
@@ -128,7 +156,7 @@ import {
   loadBrowserRegistry,
   saveBrowserRegistry,
   clearBrowserRegistry,
-} from "@phumudzo/typed-fetch/core/browser-registry";
+} from "@phumudzo/typed-fetch";
 
 const STORAGE_KEY = "__my_app_registry__";
 
@@ -165,7 +193,7 @@ if (shouldReset) {
 ### Export Registry for Development
 
 ```typescript
-import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch";
 
 // Export registry as JSON for debugging
 function exportRegistry() {
@@ -189,7 +217,7 @@ window.exportRegistry = exportRegistry;
 ### Monitor Registry Size
 
 ```typescript
-import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch";
 
 function getRegistryStats() {
   const registry = loadBrowserRegistry("__typed_fetch_registry__");
@@ -217,7 +245,7 @@ console.log("Registry stats:", getRegistryStats());
 ### Sync to Server Manually
 
 ```typescript
-import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch";
 
 async function syncRegistryToServer() {
   const registry = loadBrowserRegistry("__typed_fetch_registry__");
@@ -249,7 +277,7 @@ window.addEventListener("beforeunload", () => {
 All functions check for localStorage availability:
 
 ```typescript
-import { hasLocalStorage } from "@phumudzo/typed-fetch/core/browser-registry";
+import { hasLocalStorage } from "@phumudzo/typed-fetch";
 
 if (!hasLocalStorage()) {
   console.warn("localStorage not available, registry functions are no-ops");
@@ -279,3 +307,78 @@ const registry = loadBrowserRegistry(STORAGE_KEY);
 - [Configuration](/guides/configuration) - Configure `browserStorageKey` and `observerMode`
 - [Browser Usage](/guides/browser-usage) - Set up browser observation
 - [startListener()](/api/start-listener) - Server-side listener for browser observations
+
+## pushObservation()
+
+Sends a single observation to a remote sync server. This is a low-level function used internally by `typedFetch` when `syncUrl` is configured. You typically don't need to call this directly unless you're building custom observation logic.
+
+```typescript
+function pushObservation(args: {
+  syncUrl: string;
+  observation: ObservationPayload;
+  timeoutMs?: number;
+}): Promise<void>
+```
+
+<ParamField path="syncUrl" type="string" required>
+  The URL of the sync endpoint (typically `http://127.0.0.1:43111/sync`)
+</ParamField>
+
+<ParamField path="observation" type="ObservationPayload" required>
+  The observation data to send
+  
+  ```typescript
+  type ObservationPayload = {
+    endpointKey: string;
+    status: number;
+    shape: ShapeNode;
+    observedAt: string; // ISO 8601 timestamp
+    source: "node" | "browser";
+  }
+  ```
+</ParamField>
+
+<ParamField path="timeoutMs" type="number">
+  Request timeout in milliseconds. Defaults to `1500`.
+</ParamField>
+
+**Returns:** A Promise that resolves when the observation is sent (or fails silently if the request times out or errors).
+
+**Usage:**
+
+```typescript
+import { pushObservation } from "@phumudzo/typed-fetch";
+
+// Send custom observation
+await pushObservation({
+  syncUrl: "http://127.0.0.1:43111/sync",
+  observation: {
+    endpointKey: "GET /api/custom",
+    status: 200,
+    shape: {
+      kind: "object",
+      fields: {
+        message: { shape: { kind: "string" } }
+      }
+    },
+    observedAt: new Date().toISOString(),
+    source: "browser"
+  },
+  timeoutMs: 2000
+});
+```
+
+<Note>
+This function is fire-and-forget. Errors are caught and ignored to prevent breaking your application flow. It's designed for best-effort syncing.
+</Note>
+
+### When to Use
+
+You might use `pushObservation()` directly when:
+- Building a custom fetch wrapper around `typedFetch`
+- Implementing manual observation of GraphQL or other non-REST APIs
+- Testing sync behavior without making real API calls
+- Integrating with non-standard HTTP clients
+
+For normal usage, `typedFetch` handles observation and syncing automatically when `syncUrl` is configured.
+

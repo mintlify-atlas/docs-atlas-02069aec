@@ -60,7 +60,7 @@ function generateTypes(
 ## Usage Example
 
 ```typescript
-import { generateTypes } from "@phumudzo/typed-fetch/generator";
+import { generateTypes } from "@phumudzo/typed-fetch";
 
 // Basic usage with default config
 const result = generateTypes();
@@ -75,7 +75,7 @@ if (result.warnings.length > 0) {
 ### With Config Overrides
 
 ```typescript
-import { generateTypes } from "@phumudzo/typed-fetch/generator";
+import { generateTypes } from "@phumudzo/typed-fetch";
 
 // Override the output path
 const result = generateTypes({
@@ -89,7 +89,7 @@ console.log(`Generated ${result.outputPath}`);
 ### With Custom Config Path
 
 ```typescript
-import { generateTypes } from "@phumudzo/typed-fetch/generator";
+import { generateTypes } from "@phumudzo/typed-fetch";
 
 // Use a custom config file location
 const result = generateTypes({}, { 

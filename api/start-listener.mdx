@@ -105,7 +105,7 @@ console.log(`Listener available at http://0.0.0.0:${port}`);
 
 ```typescript
 import { startListener } from "@phumudzo/typed-fetch/listener";
-import { generateTypes } from "@phumudzo/typed-fetch/generator";
+import { generateTypes } from "@phumudzo/typed-fetch";
 
 const { stop } = await startListener({
   generateOnSync: false, // Don't auto-generate

@@ -1,0 +1,405 @@
+---
+title: Status-Aware Types
+description: Understanding status-aware result types, type narrowing, and the TypedFetchResult interface
+---
+
+Typed Fetch provides status-aware types that allow TypeScript to narrow the response data type based on the HTTP status code. This eliminates the need for type assertions and provides compile-time safety.
+
+## The TypedFetchResult Type
+
+### Type Definition
+
+```typescript src/tFetch.ts
+export interface TypedFetchGeneratedResponses {}
+
+type KnownEndpointKey = keyof TypedFetchGeneratedResponses & string;
+type StatusLike = number | `${number}`;
+
+type ToNumericStatus<S extends StatusLike> = S extends number
+  ? S
+  : S extends `${infer N extends number}`
+  ? N
+  : number;
+
+type KnownEndpointResult<K extends KnownEndpointKey> = {
+  [S in keyof TypedFetchGeneratedResponses[K]]: {
+    endpoint: K;
+    status: ToNumericStatus<S & StatusLike>;
+    ok: ToNumericStatus<S & StatusLike> extends TypedFetchSuccessStatuses ? true : false;
+    data: TypedFetchGeneratedResponses[K][S];
+    response: Response;
+  };
+}[keyof TypedFetchGeneratedResponses[K]];
+
+export type TypedFetchResult<K extends string = string> = K extends KnownEndpointKey
+  ? KnownEndpointResult<K>
+  : {
+      endpoint: K;
+      status: number;
+      ok: boolean;
+      data: unknown;
+      response: Response;
+    };
+```
+
+### Result Shape
+
+Every `typedFetch` call returns a result object with these fields:
+
+```typescript
+interface Result {
+  endpoint: string;   // The endpoint key used
+  status: number;     // HTTP status code
+  ok: boolean;        // true for 2xx status codes
+  data: T;           // Response data (typed based on status)
+  response: Response; // Original fetch Response object
+}
+```
+
+## Type Narrowing
+
+### Status-Based Narrowing
+
+Typed Fetch generates a discriminated union type for each endpoint:
+
+```typescript
+// Generated types
+interface TypedFetchGeneratedResponses {
+  "GET /users/:id": {
+    200: { id: number; name: string; email: string; };
+    404: { error: string; };
+  };
+}
+
+// Result type is a discriminated union
+type Result = 
+  | {
+      endpoint: "GET /users/:id";
+      status: 200;
+      ok: true;
+      data: { id: number; name: string; email: string; };
+      response: Response;
+    }
+  | {
+      endpoint: "GET /users/:id";
+      status: 404;
+      ok: false;
+      data: { error: string; };
+      response: Response;
+    };
+```
+
+### Narrowing by Status
+
+TypeScript automatically narrows the type based on the status code:
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  { method: 'GET' },
+  { endpointKey: 'GET /users/:id' }
+);
+
+if (result.status === 200) {
+  // TypeScript knows data is { id: number; name: string; email: string; }
+  console.log(result.data.name);
+  console.log(result.data.email);
+}
+
+if (result.status === 404) {
+  // TypeScript knows data is { error: string; }
+  console.log(result.data.error);
+}
+```
+
+### Narrowing by `ok` Field
+
+You can also narrow based on the `ok` boolean:
+
+```typescript
+if (result.ok) {
+  // TypeScript knows status is 200 (a success status)
+  // and data has the success shape
+  console.log(result.data.name);
+} else {
+  // TypeScript knows status is 404 (an error status)
+  // and data has the error shape
+  console.log(result.data.error);
+}
+```
+
+## Success Status Codes
+
+### Defined Success Statuses
+
+```typescript src/tFetch.ts
+export type TypedFetchSuccessStatuses =
+  | 200
+  | 201
+  | 202
+  | 203
+  | 204
+  | 205
+  | 206
+  | 207
+  | 208
+  | 226;
+```
+
+### The `ok` Field
+
+The `ok` field is automatically set based on the status code:
+
+```typescript src/tFetch.ts
+function isOkStatus(status: number): status is TypedFetchSuccessStatuses {
+  return (
+    status === 200 ||
+    status === 201 ||
+    status === 202 ||
+    status === 203 ||
+    status === 204 ||
+    status === 205 ||
+    status === 206 ||
+    status === 207 ||
+    status === 208 ||
+    status === 226
+  );
+}
+
+const status = response.status;
+
+return {
+  endpoint: endpointKey,
+  status,
+  ok: isOkStatus(status),
+  data,
+  response,
+} as TypedFetchResult<K>;
+```
+
+<Note>
+The `ok` field matches the success statuses defined in the HTTP specification, not the `Response.ok` property which only checks if status is 200-299.
+</Note>
+
+## Practical Examples
+
+### Example 1: User Fetching
+
+```typescript
+const result = await typedFetch(
+  `https://api.example.com/users/${userId}`,
+  { method: 'GET' },
+  { endpointKey: 'GET /users/:id' }
+);
+
+if (result.status === 200) {
+  // ✅ TypeScript knows:
+  // result.data: { id: number; name: string; email: string; }
+  return {
+    user: result.data,
+    found: true
+  };
+}
+
+if (result.status === 404) {
+  // ✅ TypeScript knows:
+  // result.data: { error: string; }
+  return {
+    error: result.data.error,
+    found: false
+  };
+}
+
+// Handle unexpected status codes
+throw new Error(`Unexpected status: ${result.status}`);
+```
+
+### Example 2: Creating a User
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/users',
+  {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'John', email: 'john@example.com' })
+  },
+  { endpointKey: 'POST /users' }
+);
+
+if (result.status === 201) {
+  // ✅ Success: result.data has the created user
+  console.log('User created:', result.data.id);
+  return result.data;
+}
+
+if (result.status === 400) {
+  // ✅ Validation error: result.data has error details
+  console.error('Validation failed:', result.data.error);
+  if (result.data.fields) {
+    console.error('Invalid fields:', result.data.fields);
+  }
+  throw new Error('Validation failed');
+}
+
+throw new Error(`Unexpected status: ${result.status}`);
+```
+
+### Example 3: Using `ok` for Simple Success/Error Handling
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/data',
+  { method: 'GET' },
+  { endpointKey: 'GET /data' }
+);
+
+if (result.ok) {
+  // ✅ All success statuses (200, 201, 202, etc.)
+  // result.data is narrowed to success response types
+  return result.data;
+} else {
+  // ✅ All error statuses (400, 404, 500, etc.)
+  // result.data is narrowed to error response types
+  throw new Error(`Request failed: ${result.status}`);
+}
+```
+
+## Working with Unknown Endpoints
+
+### Fallback Behavior
+
+If you use an endpoint key that hasn't been observed yet, the result falls back to a generic type:
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/new-endpoint',
+  { method: 'GET' },
+  { endpointKey: 'GET /new-endpoint' }
+);
+
+// result has type:
+// {
+//   endpoint: 'GET /new-endpoint';
+//   status: number;
+//   ok: boolean;
+//   data: unknown;
+//   response: Response;
+// }
+
+// You'll need to handle the unknown data type
+if (result.ok && typeof result.data === 'object') {
+  // Manual type narrowing required
+}
+```
+
+<Tip>
+Run your application in development mode to observe all endpoints, then generate types before deploying to production.
+</Tip>
+
+## Type Safety Benefits
+
+### Compile-Time Checks
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  { method: 'GET' },
+  { endpointKey: 'GET /users/:id' }
+);
+
+if (result.status === 200) {
+  // ✅ Type-safe access
+  console.log(result.data.name);
+  
+  // ❌ TypeScript error: Property 'error' does not exist
+  // console.log(result.data.error);
+}
+```
+
+### Exhaustive Status Handling
+
+TypeScript can verify you've handled all possible statuses:
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  { method: 'GET' },
+  { endpointKey: 'GET /users/:id' }
+);
+
+switch (result.status) {
+  case 200:
+    return result.data; // { id: number; name: string; email: string; }
+  case 404:
+    throw new NotFoundError(result.data.error); // { error: string; }
+  default:
+    // TypeScript error if you forget to handle a status
+    const _exhaustive: never = result;
+    throw new Error(`Unhandled status: ${result.status}`);
+}
+```
+
+### Refactoring Safety
+
+When your API changes and you regenerate types:
+
+1. TypeScript immediately shows which call sites are affected
+2. You know exactly which status codes and data shapes changed
+3. No runtime surprises from missing or changed fields
+
+## Advanced Patterns
+
+### Generic Response Handlers
+
+```typescript
+type SuccessResult<K extends string> = Extract<TypedFetchResult<K>, { ok: true }>;
+type ErrorResult<K extends string> = Extract<TypedFetchResult<K>, { ok: false }>;
+
+function handleSuccess<K extends string>(result: SuccessResult<K>) {
+  // All success statuses and their data types
+  console.log('Success:', result.status, result.data);
+}
+
+function handleError<K extends string>(result: ErrorResult<K>) {
+  // All error statuses and their data types
+  console.error('Error:', result.status, result.data);
+}
+
+const result = await typedFetch(url, init, options);
+if (result.ok) {
+  handleSuccess(result);
+} else {
+  handleError(result);
+}
+```
+
+### Extracting Specific Status Types
+
+```typescript
+type Success200<K extends string> = Extract<
+  TypedFetchResult<K>, 
+  { status: 200 }
+>;
+
+type NotFound404<K extends string> = Extract<
+  TypedFetchResult<K>,
+  { status: 404 }
+>;
+
+function handleNotFound<K extends string>(
+  result: NotFound404<K>
+): void {
+  // Only 404 responses
+  console.error(result.data); // Type is narrowed to 404 data shape
+}
+```
+
+<CardGroup cols={2}>
+  <Card title="Type Generation" icon="code" href="/concepts/type-generation">
+    Learn how types are generated
+  </Card>
+  <Card title="How It Works" icon="gears" href="/concepts/how-it-works">
+    Understand the complete workflow
+  </Card>
+</CardGroup>

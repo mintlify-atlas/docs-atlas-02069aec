@@ -1,0 +1,162 @@
+---
+title: Introduction
+description: Learn about Typed Fetch, a privacy-first status-aware fetch wrapper that generates TypeScript types from real API traffic
+---
+
+# Introduction to Typed Fetch
+
+Typed Fetch is a status-aware `fetch` wrapper that learns response shapes from real traffic and automatically generates TypeScript types for your API calls.
+
+## What is Typed Fetch?
+
+Typed Fetch observes your API responses during development and testing, infers their structure, and generates precise TypeScript types. Instead of manually writing interfaces or relying on OpenAPI specs, your types stay in sync with actual API behavior.
+
+```ts
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+export async function getTodo(todoId: number) {
+  const result = await typedFetch(
+    `https://jsonplaceholder.typicode.com/todos/${todoId}`,
+    { method: "GET" },
+    { endpointKey: "GET /todos/:param" },
+  );
+
+  if (result.status === 200) {
+    // result.data is automatically typed based on observed responses!
+    return result.data;
+  }
+
+  throw new Error(`Request failed with status ${result.status}`);
+}
+```
+
+## Why Use Typed Fetch?
+
+<CardGroup cols={2}>
+  <Card title="Status-Aware Types" icon="check-circle">
+    Get different types for each HTTP status code. TypeScript knows exactly what shape your data has based on the status.
+  </Card>
+  
+  <Card title="Zero Maintenance" icon="robot">
+    Types are generated automatically from real traffic. No manual interface writing or OpenAPI schema maintenance.
+  </Card>
+  
+  <Card title="Privacy-First" icon="shield">
+    Only structure is captured, never raw data. `strictPrivacyMode` prevents storing actual request paths and values.
+  </Card>
+  
+  <Card title="Full-Stack Support" icon="globe">
+    Works in Node.js, browsers, and mixed environments. Sync observations from multiple sources into one registry.
+  </Card>
+</CardGroup>
+
+## Key Benefits
+
+### Type Safety from Real Behavior
+
+Unlike code-first approaches, Typed Fetch learns from actual API responses. Your types reflect reality, not assumptions.
+
+### Status-Driven Type Narrowing
+
+The library enforces status checks before accessing data:
+
+```ts
+const result = await typedFetch(url, init, { endpointKey: "GET /users/:id" });
+
+if (result.status === 200) {
+  // TypeScript knows result.data is the success shape
+  console.log(result.data.name);
+} else if (result.status === 404) {
+  // TypeScript knows result.data is the 404 error shape
+  console.log(result.data.message);
+}
+```
+
+### Privacy & Security Built-In
+
+<Note>
+  By default, `strictPrivacyMode` is enabled. This ensures sensitive data never appears in the registry file. Only structural information (types, field names) is stored.
+</Note>
+
+The following fields are automatically ignored:
+- `password`
+- `token`
+- `secret`
+- `authorization`
+
+You can configure additional sensitive field names in `typed-fetch.config.json`.
+
+### Team Collaboration
+
+Generated type files can be committed to version control. Your entire team gets consistent type inference without running the same requests.
+
+## How It Works
+
+<Steps>
+  <Step title="Wrap your API calls">
+    Use `typedFetch` instead of `fetch` and provide a stable `endpointKey` for each endpoint.
+  </Step>
+  
+  <Step title="Run your app or tests">
+    As requests execute, Typed Fetch observes response shapes and stores them in `.typed-fetch/registry.json`.
+  </Step>
+  
+  <Step title="Generate types">
+    Run `typed-fetch generate` to create TypeScript declaration files in `generated/typed-fetch.d.ts`.
+  </Step>
+  
+  <Step title="Get instant IntelliSense">
+    TypeScript now understands your API shapes. You get autocomplete, type checking, and refactoring support.
+  </Step>
+</Steps>
+
+## What Gets Generated?
+
+After running `typed-fetch generate`, you'll see declarations like:
+
+```ts
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+    "GET /todos/:param": {
+      200: { id: number; title: string; completed: boolean; userId: number };
+      404: { message: string };
+    };
+    "POST /todos": {
+      201: { id: number; title: string; completed: boolean; userId: number };
+      400: { errors: string[] };
+    };
+  }
+}
+```
+
+These declarations augment the core library types, giving you full IntelliSense based on observed traffic.
+
+## Browser + Server Support
+
+Typed Fetch works across environments:
+
+- **Node.js**: Observations write directly to the registry file
+- **Browser**: Observations sync via `localStorage` or HTTP to a listener
+- **Mixed apps**: Run `typed-fetch listen` to collect observations from all sources
+
+<Tip>
+  For full-stack apps (Next.js, Remix, etc.), use the listener to merge client and server observations into a single registry.
+</Tip>
+
+## Requirements
+
+- **Node.js 18+** (for CLI and server-side usage)
+- **TypeScript 4.5+** (for type generation features)
+- Modern browser with `fetch` support (for client-side usage)
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Typed Fetch with npm, yarn, or pnpm
+  </Card>
+  
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build your first typed API client in 5 minutes
+  </Card>
+</CardGroup>

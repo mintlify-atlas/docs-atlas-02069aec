@@ -1,0 +1,546 @@
+---
+title: "VS Code Extension"
+description: "Using the Typed Fetch Tools extension for in-editor workflows and productivity"
+---
+
+## Overview
+
+The **Typed Fetch Tools** VS Code extension brings type generation and listener controls directly into your editor, eliminating the need to switch between terminal and IDE.
+
+<Card title="Install from Marketplace" icon="download" href="https://marketplace.visualstudio.com/items?itemName=phumudzo.typed-fetch-tools">
+  Get Typed Fetch Tools for VS Code
+</Card>
+
+## Installation
+
+<Steps>
+  <Step title="Open VS Code">
+    Launch Visual Studio Code.
+  </Step>
+
+  <Step title="Open Extensions">
+    Press `Cmd+Shift+X` (Mac) or `Ctrl+Shift+X` (Windows/Linux).
+  </Step>
+
+  <Step title="Search">
+    Search for **"Typed Fetch Tools"** by Phumudzo.
+  </Step>
+
+  <Step title="Install">
+    Click **Install**.
+  </Step>
+</Steps>
+
+Alternatively, install via command line:
+
+```bash
+code --install-extension phumudzo.typed-fetch-tools
+```
+
+## Features
+
+The extension provides five main capabilities:
+
+1. **Command Palette actions** - Generate types manually
+2. **Listener controls** - Start/stop listener without terminal
+3. **Run & regenerate** - Execute JS/TS files and update types
+4. **CodeLens actions** - Inline actions on `typedFetch` calls
+5. **Hover actions** - Quick actions on hover
+
+---
+
+## Command Palette Actions
+
+Access commands via `Cmd+Shift+P` (Mac) or `Ctrl+Shift+P` (Windows/Linux):
+
+### Generate Types
+
+**Command:** `Typed Fetch: Generate Types`
+
+Runs `typed-fetch generate` to create types from captured responses.
+
+```
+Cmd/Ctrl+Shift+P → "Typed Fetch: Generate Types"
+```
+
+**Output:**
+
+```
+Generated generated/typed-fetch.d.ts
+```
+
+<Tip>
+Use this after running your app or tests to manually update types.
+</Tip>
+
+---
+
+### Start Listener
+
+**Command:** `Typed Fetch: Start Listener`
+
+Starts the development listener server on port 43111.
+
+```
+Cmd/Ctrl+Shift+P → "Typed Fetch: Start Listener"
+```
+
+**Output in VS Code panel:**
+
+```
+Typed Fetch Listener
+
+Mode      Listener
+Sync URL  http://127.0.0.1:43111/sync
+Scope     Localhost-only
+Typegen   Auto-generate on sync
+Health    http://127.0.0.1:43111/health
+
+Listener running...
+```
+
+<Note>
+The listener runs in the background. Types auto-regenerate as you use your app.
+</Note>
+
+---
+
+### Stop Listener
+
+**Command:** `Typed Fetch: Stop Listener`
+
+Stops the currently running listener.
+
+```
+Cmd/Ctrl+Shift+P → "Typed Fetch: Stop Listener"
+```
+
+**Output:**
+
+```
+Listener stopped.
+```
+
+---
+
+### Run File & Generate
+
+**Command:** `Typed Fetch: Run Current File and Generate Types`
+
+Executes the current TypeScript or JavaScript file, then regenerates types. Perfect for quick testing.
+
+```
+Cmd/Ctrl+Shift+P → "Typed Fetch: Run Current File and Generate Types"
+```
+
+**Workflow:**
+
+<Steps>
+  <Step title="Open test file">
+    Open a file with `typedFetch` calls (e.g., `test.ts`):
+    
+    ```ts test.ts
+    import { typedFetch } from "@phumudzo/typed-fetch";
+    
+    async function test() {
+      const result = await typedFetch(
+        "https://jsonplaceholder.typicode.com/todos/1",
+        { method: "GET" },
+        { endpointKey: "GET /todos/:id" }
+      );
+      
+      console.log(result.data);
+    }
+    
+    test();
+    ```
+  </Step>
+
+  <Step title="Run command">
+    Press `Cmd+Shift+P` → "Typed Fetch: Run Current File and Generate Types"
+  </Step>
+
+  <Step title="Types update">
+    The file executes, captures responses, and regenerates types automatically.
+  </Step>
+</Steps>
+
+**Output:**
+
+```
+Running test.ts...
+{ id: 1, title: 'delectus aut autem', completed: false, userId: 1 }
+Generated generated/typed-fetch.d.ts
+```
+
+<Tip>
+Use this for rapid iteration when exploring new API endpoints.
+</Tip>
+
+---
+
+## CodeLens Actions
+
+CodeLens provides inline actionable links directly above `typedFetch` calls in your editor.
+
+### How It Works
+
+When you write a `typedFetch` or `tFetch` call:
+
+```ts
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+const result = await typedFetch(
+  "https://api.example.com/users/123",
+  { method: "GET" },
+  { endpointKey: "GET /users/:id" }
+);
+```
+
+You'll see inline links above the call:
+
+```
+▸ Generate Types | ▸ Run & Generate
+const result = await typedFetch(...)
+```
+
+### Actions
+
+- **Generate Types**: Runs `typed-fetch generate`
+- **Run & Generate**: Executes the current file and regenerates types
+
+<Note>
+CodeLens is automatically enabled. Configure it in VS Code settings if needed.
+</Note>
+
+---
+
+## Hover Actions
+
+Hover over `typedFetch` or `tFetch` identifiers to see quick actions.
+
+### How It Works
+
+Hover over the function name:
+
+```ts
+const result = await typedFetch(...);
+                      ↑
+                   Hover here
+```
+
+A popup appears with:
+
+- **Function signature**
+- **Description**
+- **Quick actions**: Generate Types, Start Listener, Stop Listener
+
+<Tip>
+Hover actions are great for quick access without opening the Command Palette.
+</Tip>
+
+---
+
+## Development Workflow with Extension
+
+### Recommended Setup
+
+<Steps>
+  <Step title="Install extension">
+    Install **Typed Fetch Tools** from the marketplace.
+  </Step>
+
+  <Step title="Start listener via Command Palette">
+    ```
+    Cmd/Ctrl+Shift+P → "Typed Fetch: Start Listener"
+    ```
+  </Step>
+
+  <Step title="Configure sync URL">
+    In `typed-fetch.config.json`:
+    
+    ```json
+    {
+      "syncUrl": "http://127.0.0.1:43111/sync"
+    }
+    ```
+  </Step>
+
+  <Step title="Develop">
+    Write code. Types auto-update as you use the app.
+  </Step>
+
+  <Step title="Stop listener when done">
+    ```
+    Cmd/Ctrl+Shift+P → "Typed Fetch: Stop Listener"
+    ```
+  </Step>
+</Steps>
+
+### Quick Test Loop
+
+For rapid endpoint exploration:
+
+```ts test-endpoint.ts
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+async function testNewEndpoint() {
+  const result = await typedFetch(
+    "https://api.example.com/new-endpoint",
+    { method: "GET" },
+    { endpointKey: "GET /new-endpoint" }
+  );
+
+  console.log(result.data);
+}
+
+testNewEndpoint();
+```
+
+1. Write the test file
+2. Run via Command Palette: **"Run Current File and Generate Types"**
+3. Check `generated/typed-fetch.d.ts` for new types
+4. Use types in your app code
+
+---
+
+## Extension Settings
+
+Configure the extension in VS Code settings:
+
+### Open Settings
+
+```
+Cmd/Ctrl+, → Search "Typed Fetch"
+```
+
+### Available Settings
+
+| Setting | Description | Default |
+|---------|-------------|----------|
+| `typedFetch.configPath` | Path to config file | `typed-fetch.config.json` |
+| `typedFetch.listenerPort` | Listener port | `43111` |
+| `typedFetch.listenerHost` | Listener host | `127.0.0.1` |
+| `typedFetch.enableCodeLens` | Enable CodeLens actions | `true` |
+| `typedFetch.enableHover` | Enable hover actions | `true` |
+
+### Example Configuration
+
+```json settings.json
+{
+  "typedFetch.configPath": "packages/api/typed-fetch.config.json",
+  "typedFetch.listenerPort": 8080,
+  "typedFetch.enableCodeLens": true
+}
+```
+
+---
+
+## Keyboard Shortcuts
+
+Create custom shortcuts for common actions:
+
+### Open Keyboard Shortcuts
+
+```
+Cmd/Ctrl+K Cmd/Ctrl+S
+```
+
+### Example Bindings
+
+```json keybindings.json
+[
+  {
+    "key": "cmd+shift+g",
+    "command": "typedFetch.generateTypes",
+    "when": "editorTextFocus"
+  },
+  {
+    "key": "cmd+shift+l",
+    "command": "typedFetch.startListener",
+    "when": "editorTextFocus"
+  },
+  {
+    "key": "cmd+shift+r",
+    "command": "typedFetch.runAndGenerate",
+    "when": "editorTextFocus"
+  }
+]
+```
+
+<Tip>
+Customize shortcuts to fit your workflow!
+</Tip>
+
+---
+
+## Troubleshooting
+
+### Listener Won't Start
+
+**Symptom:** Error message when starting listener.
+
+**Solutions:**
+
+1. Check port 43111 is not in use:
+   ```bash
+   lsof -i :43111
+   ```
+
+2. Try a different port in settings:
+   ```json
+   {
+     "typedFetch.listenerPort": 8080
+   }
+   ```
+
+3. Check `typed-fetch` CLI is installed:
+   ```bash
+   npm list @phumudzo/typed-fetch
+   ```
+
+---
+
+### CodeLens Not Showing
+
+**Symptom:** No inline actions above `typedFetch` calls.
+
+**Solutions:**
+
+1. Ensure CodeLens is enabled:
+   ```json settings.json
+   {
+     "typedFetch.enableCodeLens": true
+   }
+   ```
+
+2. Check TypeScript/JavaScript file is recognized:
+   - File must have `.ts`, `.tsx`, `.js`, or `.jsx` extension
+
+3. Reload window:
+   ```
+   Cmd/Ctrl+Shift+P → "Developer: Reload Window"
+   ```
+
+---
+
+### Run & Generate Fails
+
+**Symptom:** Error when running current file.
+
+**Solutions:**
+
+1. Ensure file is executable Node.js/TypeScript
+2. Check for syntax errors
+3. Verify imports are correct
+4. Run manually in terminal to debug:
+   ```bash
+   node test.ts
+   # or
+   tsx test.ts
+   ```
+
+---
+
+## Extension Commands Reference
+
+| Command | ID | Description |
+|---------|----|--------------|
+| Generate Types | `typedFetch.generateTypes` | Run `typed-fetch generate` |
+| Start Listener | `typedFetch.startListener` | Start development listener |
+| Stop Listener | `typedFetch.stopListener` | Stop running listener |
+| Run & Generate | `typedFetch.runAndGenerate` | Execute file and generate types |
+
+---
+
+## VS Code Workflow Examples
+
+### Scenario 1: New Feature
+
+<Steps>
+  <Step title="Start listener">
+    `Cmd+Shift+P` → "Typed Fetch: Start Listener"
+  </Step>
+
+  <Step title="Write API client">
+    ```ts
+    export async function getProfile(userId: number) {
+      const result = await typedFetch(
+        `https://api.example.com/users/${userId}/profile`,
+        { method: "GET" },
+        { endpointKey: "GET /users/:id/profile" }
+      );
+      
+      if (result.status === 200) {
+        return result.data;
+      }
+      
+      throw new Error("Failed to fetch profile");
+    }
+    ```
+  </Step>
+
+  <Step title="Test in app">
+    Run dev server and use the function. Types auto-update.
+  </Step>
+
+  <Step title="Commit">
+    ```bash
+    git add generated/typed-fetch.d.ts
+    git commit -m "Add user profile endpoint"
+    ```
+  </Step>
+
+  <Step title="Stop listener">
+    `Cmd+Shift+P` → "Typed Fetch: Stop Listener"
+  </Step>
+</Steps>
+
+### Scenario 2: Exploring API
+
+Quickly test multiple endpoints:
+
+```ts explore.ts
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+async function explore() {
+  // Test endpoint 1
+  await typedFetch(
+    "https://api.example.com/users",
+    { method: "GET" },
+    { endpointKey: "GET /users" }
+  );
+
+  // Test endpoint 2
+  await typedFetch(
+    "https://api.example.com/posts",
+    { method: "GET" },
+    { endpointKey: "GET /posts" }
+  );
+}
+
+explore();
+```
+
+1. Click CodeLens **"Run & Generate"** above the file
+2. Types update for both endpoints
+3. Check `generated/typed-fetch.d.ts`
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Workflow" icon="code" href="/guides/development-workflow">
+    Learn the recommended dev workflow
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-commands">
+    Master all CLI commands
+  </Card>
+  <Card title="Basic Usage" icon="book" href="/guides/basic-usage">
+    Review typedFetch fundamentals
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Explore all config options
+  </Card>
+</CardGroup>

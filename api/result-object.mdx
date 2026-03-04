@@ -1,0 +1,397 @@
+---
+title: 'TypedFetchResult'
+description: 'Complete reference for the TypedFetchResult object returned by typedFetch()'
+---
+
+## Overview
+
+The `TypedFetchResult` object is returned by `typedFetch()` and `tFetch()` calls. It contains the parsed response data, status information, and the original Response object.
+
+## Type Definition
+
+```typescript
+type TypedFetchResult<K extends string = string> = K extends KnownEndpointKey
+  ? KnownEndpointResult<K>
+  : {
+      endpoint: K;
+      status: number;
+      ok: boolean;
+      data: unknown;
+      response: Response;
+    };
+```
+
+The result type is **conditional**:
+- If the endpoint key matches a generated type, TypeScript narrows `data` based on the `status`
+- Otherwise, `data` is typed as `unknown` for safety
+
+## Properties
+
+<ResponseField name="endpoint" type="string" required>
+  The endpoint key that was passed to `typedFetch()` in the options.
+  
+  ```typescript
+  const result = await typedFetch(url, init, { endpointKey: 'GET /users/:id' });
+  console.log(result.endpoint); // 'GET /users/:id'
+  ```
+</ResponseField>
+
+<ResponseField name="status" type="number" required>
+  The HTTP status code from the response.
+  
+  ```typescript
+  if (result.status === 200) {
+    console.log('Success!');
+  } else if (result.status === 404) {
+    console.log('Not found');
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="ok" type="boolean" required>
+  Boolean indicating whether the status code is considered successful.
+  
+  `true` for status codes: 200-208, 226
+  
+  `false` for all other status codes (including redirects, client errors, server errors)
+  
+  ```typescript
+  if (result.ok) {
+    // Handle success
+  } else {
+    // Handle error
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="data" type="unknown | T" required>
+  The parsed response body.
+  
+  - For JSON responses: Parsed object/array/primitive
+  - For non-JSON responses: `undefined`
+  - For failed parsing: `undefined`
+  - **With generated types**: Type narrows based on `status` and `endpoint`
+  
+  ```typescript
+  // Without generated types
+  const result = await typedFetch(url, init, { endpointKey: 'GET /users/:id' });
+  result.data; // Type: unknown
+  
+  // With generated types (after `npx typed-fetch generate`)
+  if (result.status === 200) {
+    result.data; // Type: { id: number; name: string; ... }
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="response" type="Response" required>
+  The original native Response object from the fetch call.
+  
+  Provides access to:
+  - `response.headers`: Response headers
+  - `response.body`: Raw response stream
+  - `response.url`: Final URL (after redirects)
+  - `response.redirected`: Whether the response was redirected
+  - All other standard Response properties/methods
+  
+  ```typescript
+  const result = await typedFetch(url, init, options);
+  console.log(result.response.headers.get('Content-Type'));
+  console.log(result.response.url);
+  ```
+</ResponseField>
+
+## Type Narrowing
+
+### Without Generated Types
+
+Before running `npx typed-fetch generate`, the result has basic typing:
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  undefined,
+  { endpointKey: 'GET /users/:id' }
+);
+
+// TypeScript types:
+result.endpoint; // Type: 'GET /users/:id'
+result.status;   // Type: number
+result.ok;       // Type: boolean
+result.data;     // Type: unknown ⚠️
+result.response; // Type: Response
+```
+
+### With Generated Types
+
+After running `npx typed-fetch generate`, TypeScript automatically narrows types based on status:
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  undefined,
+  { endpointKey: 'GET /users/:id' }
+);
+
+// Type narrowing by status
+if (result.status === 200) {
+  result.data; // Type: { id: number; name: string; email: string }
+  result.ok;   // Type: true (literal)
+  
+  // ✓ Type-safe property access
+  console.log(result.data.name);
+  console.log(result.data.email);
+}
+
+if (result.status === 404) {
+  result.data; // Type: { error: string }
+  result.ok;   // Type: false (literal)
+  
+  // ✓ Type-safe error handling
+  console.error(result.data.error);
+}
+
+// General narrowing by ok property
+if (result.ok) {
+  result.status; // Type: 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207 | 208 | 226
+  result.data;   // Type: union of all success response types
+} else {
+  result.status; // Type: union of all error status codes
+  result.data;   // Type: union of all error response types
+}
+```
+
+## Usage Patterns
+
+### Status-Based Handling
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(
+  'https://api.example.com/orders',
+  {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productId: 'abc', quantity: 2 }),
+  },
+  { endpointKey: 'POST /orders' }
+);
+
+switch (result.status) {
+  case 201:
+    // Type: { orderId: string; total: number }
+    console.log(`Order created: ${result.data.orderId}`);
+    break;
+  
+  case 400:
+    // Type: { errors: string[] }
+    console.error('Validation errors:', result.data.errors);
+    break;
+  
+  case 401:
+    // Type: { message: string }
+    console.error('Unauthorized:', result.data.message);
+    break;
+  
+  default:
+    console.error('Unexpected status:', result.status);
+}
+```
+
+### Ok-Based Handling
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(url, init, { endpointKey: 'GET /users/:id' });
+
+if (result.ok) {
+  // Handle all success cases (200-208, 226)
+  // result.data is union of all success response types
+  return result.data;
+} else {
+  // Handle all error cases
+  // result.data is union of all error response types
+  throw new Error(`Request failed with status ${result.status}`);
+}
+```
+
+### Accessing Raw Response
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(url, init, options);
+
+// Check content type
+const contentType = result.response.headers.get('Content-Type');
+
+// Check cache status
+const cacheHit = result.response.headers.get('X-Cache') === 'HIT';
+
+// Get rate limit info
+const remaining = result.response.headers.get('X-RateLimit-Remaining');
+
+// Access raw body (if not already consumed)
+if (!result.response.bodyUsed) {
+  const text = await result.response.text();
+}
+```
+
+### Custom Type Guards
+
+```typescript
+import { typedFetch, TypedFetchResult } from 'typed-fetch';
+
+function isSuccessResult<K extends string>(
+  result: TypedFetchResult<K>
+): result is TypedFetchResult<K> & { ok: true } {
+  return result.ok;
+}
+
+const result = await typedFetch(url, init, options);
+
+if (isSuccessResult(result)) {
+  // TypeScript knows result.ok is true
+  console.log('Success:', result.data);
+}
+```
+
+## Response Data Parsing
+
+### JSON Responses
+
+JSON responses are automatically parsed:
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  undefined,
+  { endpointKey: 'GET /users/:id' }
+);
+
+// If Content-Type: application/json
+// result.data contains the parsed JSON object
+if (result.ok) {
+  console.log(result.data); // { id: 123, name: "Alice", ... }
+}
+```
+
+### Non-JSON Responses
+
+Non-JSON responses have `data: undefined`:
+
+```typescript
+const result = await typedFetch(
+  'https://example.com/image.png',
+  undefined,
+  { endpointKey: 'GET /image.png' }
+);
+
+// If Content-Type: image/png
+result.data; // undefined
+
+// Use response.blob() or other methods
+const blob = await result.response.blob();
+```
+
+### Malformed JSON
+
+If JSON parsing fails, `data` is set to `undefined`:
+
+```typescript
+const result = await typedFetch(url, init, options);
+
+// If Content-Type: application/json but body is invalid
+result.data; // undefined (parsing failed)
+result.response.bodyUsed; // true (body was consumed)
+```
+
+## Common Patterns
+
+### Async Error Handling
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+try {
+  const result = await typedFetch(url, init, options);
+  
+  if (!result.ok) {
+    throw new Error(`HTTP ${result.status}: ${JSON.stringify(result.data)}`);
+  }
+  
+  return result.data;
+} catch (error) {
+  // Handle network errors, timeouts, etc.
+  console.error('Fetch failed:', error);
+  throw error;
+}
+```
+
+### Retry Logic
+
+```typescript
+import { typedFetch, TypedFetchResult } from 'typed-fetch';
+
+async function fetchWithRetry<K extends string>(
+  url: string,
+  endpointKey: K,
+  maxRetries = 3
+): Promise<TypedFetchResult<K>> {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      const result = await typedFetch(url, undefined, { endpointKey });
+      
+      if (result.ok || result.status < 500) {
+        return result; // Success or client error (don't retry)
+      }
+      
+      // Server error - retry
+      if (attempt < maxRetries) {
+        await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+      }
+    } catch (error) {
+      if (attempt === maxRetries) throw error;
+    }
+  }
+  
+  throw new Error('Max retries exceeded');
+}
+```
+
+### Response Caching
+
+```typescript
+import { typedFetch, TypedFetchResult } from 'typed-fetch';
+
+const cache = new Map<string, TypedFetchResult<any>>();
+
+async function cachedFetch<K extends string>(
+  url: string,
+  endpointKey: K
+): Promise<TypedFetchResult<K>> {
+  const cached = cache.get(url);
+  if (cached) return cached;
+  
+  const result = await typedFetch(url, undefined, { endpointKey });
+  
+  if (result.ok) {
+    cache.set(url, result);
+  }
+  
+  return result;
+}
+```
+
+## See Also
+
+- [typedFetch() Function](/api/typed-fetch) - Main API reference
+- [TypeScript Types](/api/types) - All exported types
+- [Type Generation](/concepts/type-generation) - Generate types from observations
+- [Type Narrowing](/concepts/status-aware-types) - Advanced type narrowing patterns

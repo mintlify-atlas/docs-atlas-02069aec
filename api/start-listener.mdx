@@ -1,0 +1,246 @@
+---
+title: "startListener()"
+description: "Start an HTTP server to collect runtime observations"
+---
+
+## Overview
+
+The `startListener()` function starts a local HTTP server that receives observations from both Node.js and browser environments, merges them into the registry, and optionally auto-generates types.
+
+## Function Signature
+
+```typescript
+async function startListener(
+  options?: ListenerOptions
+): Promise<{
+  server: http.Server;
+  port: number;
+  stop: () => Promise<void>;
+}>
+```
+
+## Parameters
+
+<ParamField path="options" type="ListenerOptions">
+  Optional configuration for the listener server.
+</ParamField>
+
+### ListenerOptions
+
+<ParamField path="options.port" type="number" default={43111}>
+  The port number to bind the server to. Defaults to `43111`.
+</ParamField>
+
+<ParamField path="options.host" type="string" default="127.0.0.1">
+  The host address to bind to. Defaults to loopback address `127.0.0.1`.
+</ParamField>
+
+<ParamField path="options.config" type="Partial<TypedFetchConfig>">
+  Configuration overrides to merge with loaded config. Can override registry path, generated path, and other settings.
+</ParamField>
+
+<ParamField path="options.configPath" type="string">
+  Path to a custom configuration file. If not provided, looks for `typed-fetch.config.json` in the current directory.
+</ParamField>
+
+<ParamField path="options.generateOnSync" type="boolean" default={true}>
+  Whether to automatically regenerate types when observations are received. When `true`, types are regenerated with a debounce delay.
+</ParamField>
+
+<ParamField path="options.generateDebounceMs" type="number" default={200}>
+  Milliseconds to debounce type generation after receiving observations. Only applies when `generateOnSync` is `true`.
+</ParamField>
+
+<ParamField path="options.allowNetwork" type="boolean" default={false}>
+  Whether to allow non-loopback connections. When `false` (default), only connections from `127.0.0.1`, `::1`, or `localhost` are accepted. Set to `true` only in trusted network environments.
+</ParamField>
+
+## Return Value
+
+Returns a Promise that resolves to an object containing:
+
+<ResponseField name="server" type="http.Server">
+  The Node.js HTTP server instance.
+</ResponseField>
+
+<ResponseField name="port" type="number">
+  The actual port the server is listening on. May differ from the requested port if port 0 was specified (auto-assign).
+</ResponseField>
+
+<ResponseField name="stop" type="() => Promise<void>">
+  An async function to gracefully shut down the server. Clears any pending type generation timers and closes all connections.
+</ResponseField>
+
+## Usage Examples
+
+### Basic Usage
+
+```typescript
+import { startListener } from "@phumudzo/typed-fetch/listener";
+
+const { server, port, stop } = await startListener();
+
+console.log(`Listener running on http://127.0.0.1:${port}`);
+
+// Later, to stop:
+await stop();
+console.log("Listener stopped");
+```
+
+### Custom Port and Host
+
+```typescript
+import { startListener } from "@phumudzo/typed-fetch/listener";
+
+const { port } = await startListener({
+  port: 8080,
+  host: "0.0.0.0", // Listen on all interfaces
+  allowNetwork: true, // Required for non-loopback
+});
+
+console.log(`Listener available at http://0.0.0.0:${port}`);
+```
+
+### Disable Auto-generation
+
+```typescript
+import { startListener } from "@phumudzo/typed-fetch/listener";
+import { generateTypes } from "@phumudzo/typed-fetch/generator";
+
+const { stop } = await startListener({
+  generateOnSync: false, // Don't auto-generate
+});
+
+// Manually generate types on demand
+setTimeout(() => {
+  generateTypes();
+  console.log("Types manually generated");
+}, 5000);
+
+await stop();
+```
+
+### Custom Config Path
+
+```typescript
+import { startListener } from "@phumudzo/typed-fetch/listener";
+
+const { port } = await startListener({
+  configPath: "./config/typed-fetch.config.json",
+  config: {
+    registryPath: "./.typed-fetch/custom-registry.json",
+  },
+});
+
+console.log(`Listener started on port ${port}`);
+```
+
+### Development Server with Graceful Shutdown
+
+```typescript
+import { startListener } from "@phumudzo/typed-fetch/listener";
+
+const { server, port, stop } = await startListener({
+  generateDebounceMs: 500, // Wait 500ms before regenerating
+});
+
+console.log(`Development server listening on port ${port}`);
+
+// Graceful shutdown on signals
+process.on("SIGINT", async () => {
+  console.log("Shutting down listener...");
+  await stop();
+  process.exit(0);
+});
+
+process.on("SIGTERM", async () => {
+  await stop();
+  process.exit(0);
+});
+```
+
+### Integration with Build Tools
+
+```typescript
+import { startListener } from "@phumudzo/typed-fetch/listener";
+import { spawn } from "child_process";
+
+// Start listener before running dev server
+const { port, stop } = await startListener();
+console.log(`Typed Fetch listener ready on port ${port}`);
+
+// Start your dev server
+const devServer = spawn("npm", ["run", "dev"], {
+  stdio: "inherit",
+});
+
+devServer.on("exit", async () => {
+  await stop();
+});
+```
+
+## API Endpoints
+
+The listener exposes the following HTTP endpoints:
+
+### GET /health
+
+Health check endpoint.
+
+**Response:**
+```json
+{ "ok": true }
+```
+
+### POST /sync
+
+Receive observations or registry updates.
+
+**Request body (observation):**
+```json
+{
+  "type": "observation",
+  "observation": {
+    "endpointKey": "GET /api/users/:param",
+    "status": 200,
+    "shape": { "kind": "object", "fields": { ... } },
+    "observedAt": "2026-03-04T10:30:00.000Z",
+    "source": "browser"
+  }
+}
+```
+
+**Request body (registry):**
+```json
+{
+  "type": "registry",
+  "registry": {
+    "version": 1,
+    "endpoints": { ... }
+  }
+}
+```
+
+**Response:**
+```json
+{ "ok": true, "type": "observation" }
+```
+
+### OPTIONS *
+
+CORS preflight support for local origins.
+
+## Security
+
+The listener implements several security measures:
+
+1. **Loopback-only by default**: Only accepts connections from `127.0.0.1`, `::1`, or `localhost` unless `allowNetwork: true`
+2. **Local origin restriction**: CORS headers only set for local origins (localhost and loopback addresses)
+3. **Payload size limit**: Request bodies limited to 5MB
+4. **No authentication**: The listener does not require authentication. It should only be run in trusted development environments.
+
+## See Also
+
+- [CLI listen command](/cli/listen) - CLI equivalent
+- [Browser setup](/guides/browser-usage) - Configure browser observations
+- [Configuration](/guides/configuration) - Configure sync URL and other options

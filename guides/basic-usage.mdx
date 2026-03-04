@@ -1,0 +1,280 @@
+---
+title: "Basic Usage"
+description: "Learn the fundamental patterns for using typedFetch in your applications"
+---
+
+## Core Concepts
+
+Typed Fetch is a status-aware fetch wrapper that learns response shapes from real traffic and generates TypeScript types automatically. The library requires an explicit `endpointKey` for every request to enable reliable compile-time typing.
+
+## Installation
+
+<Steps>
+  <Step title="Install the package">
+    ```bash
+    npm install @phumudzo/typed-fetch
+    ```
+    
+    <Note>Node.js 18 or higher is required</Note>
+  </Step>
+
+  <Step title="Initialize configuration">
+    ```bash
+    npx typed-fetch init
+    ```
+    
+    This creates `typed-fetch.config.json` and adds `.typed-fetch/` to your `.gitignore`.
+  </Step>
+</Steps>
+
+## Making Your First Request
+
+The basic pattern involves calling `typedFetch` with three arguments:
+
+```ts
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+export async function getTodo(todoId: number) {
+  const result = await typedFetch(
+    `https://jsonplaceholder.typicode.com/todos/${todoId}`,
+    { method: "GET" },
+    { endpointKey: "GET /todos/:param" }
+  );
+
+  if (result.status === 200) {
+    return result.data;
+  }
+
+  throw new Error(`Request failed with status ${result.status}`);
+}
+```
+
+## Understanding the Result Object
+
+Every `typedFetch` call returns a result object with these properties:
+
+```ts
+type TypedFetchResult = {
+  endpoint: string;    // The endpointKey you provided
+  status: number;      // HTTP status code
+  ok: boolean;         // true for 2xx statuses
+  data: unknown;       // Parsed JSON body (or undefined)
+  response: Response;  // Original fetch Response object
+};
+```
+
+<Tip>
+The `ok` property is `true` for statuses 200-208 and 226. Use it for quick success checks without writing status comparisons.
+</Tip>
+
+## Endpoint Keys
+
+<Warning>
+The `endpointKey` parameter is **required**. Without it, compile-time endpoint typing cannot work reliably.
+</Warning>
+
+Endpoint keys should be stable identifiers that group similar requests together:
+
+<CodeGroup>
+```ts Good Examples
+// Use path parameters for dynamic segments
+"GET /todos/:id"
+"POST /users/:userId/profile"
+"DELETE /comments/:commentId"
+
+// Group by resource and action
+"GET /search"
+"POST /auth/login"
+"PUT /settings"
+```
+
+```ts Avoid
+// Don't embed actual IDs in the key
+"GET /todos/123"  // Bad
+"GET /users/abc-def-456"  // Bad
+
+// Don't use full URLs
+"https://api.example.com/todos/1"  // Bad
+```
+</CodeGroup>
+
+## Status-Aware Error Handling
+
+Handle different status codes explicitly:
+
+```ts
+const result = await typedFetch(
+  "https://api.example.com/user/profile",
+  { method: "GET" },
+  { endpointKey: "GET /user/profile" }
+);
+
+if (result.status === 200) {
+  // After type generation, result.data is properly typed here
+  console.log("Profile:", result.data);
+} else if (result.status === 401) {
+  throw new Error("Unauthorized");
+} else if (result.status === 404) {
+  throw new Error("Profile not found");
+} else {
+  throw new Error(`Unexpected status: ${result.status}`);
+}
+```
+
+## POST, PUT, and DELETE Requests
+
+```ts
+// POST with body
+const createResult = await typedFetch(
+  "https://api.example.com/todos",
+  {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "New todo", completed: false }),
+  },
+  { endpointKey: "POST /todos" }
+);
+
+if (createResult.status === 201) {
+  console.log("Created:", createResult.data);
+}
+
+// PUT to update
+const updateResult = await typedFetch(
+  `https://api.example.com/todos/${id}`,
+  {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ completed: true }),
+  },
+  { endpointKey: "PUT /todos/:id" }
+);
+
+// DELETE
+const deleteResult = await typedFetch(
+  `https://api.example.com/todos/${id}`,
+  { method: "DELETE" },
+  { endpointKey: "DELETE /todos/:id" }
+);
+
+if (deleteResult.status === 204) {
+  console.log("Deleted successfully");
+}
+```
+
+## Generating Types
+
+After running your application code and collecting response shapes:
+
+<Steps>
+  <Step title="Run your application">
+    Execute your app or test suite to make API requests:
+    
+    ```bash
+    npm run dev
+    # or
+    npm test
+    ```
+    
+    This captures response shapes to `.typed-fetch/registry.json`.
+  </Step>
+
+  <Step title="Generate TypeScript types">
+    ```bash
+    npx typed-fetch generate
+    ```
+    
+    This creates `generated/typed-fetch.d.ts` with inferred types.
+  </Step>
+
+  <Step title="Commit the generated types">
+    ```bash
+    git add generated/typed-fetch.d.ts
+    git commit -m "Update API types"
+    ```
+    
+    <Note>
+    Commit generated types so your team gets the same type inference without running the app.
+    </Note>
+  </Step>
+</Steps>
+
+## Generated Type Structure
+
+After generation, TypeScript automatically augments the module:
+
+```ts generated/typed-fetch.d.ts
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+    "GET /todos/:param": {
+      200: { id: number; title: string; completed: boolean; userId: number };
+    };
+    "POST /todos": {
+      201: { id: number; title: string; completed: boolean; userId: number };
+    };
+    "GET /user/profile": {
+      200: { id: number; name: string; email: string };
+      404: { error: string };
+    };
+  }
+}
+```
+
+Now when you narrow by status, `result.data` is properly typed:
+
+```ts
+const result = await typedFetch(
+  url,
+  { method: "GET" },
+  { endpointKey: "GET /user/profile" }
+);
+
+if (result.status === 200) {
+  // TypeScript knows result.data is { id: number; name: string; email: string }
+  console.log(result.data.name);
+} else if (result.status === 404) {
+  // TypeScript knows result.data is { error: string }
+  console.log(result.data.error);
+}
+```
+
+## Alias: tFetch
+
+For brevity, you can use the `tFetch` alias:
+
+```ts
+import { tFetch } from "@phumudzo/typed-fetch";
+
+const result = await tFetch(
+  url,
+  { method: "GET" },
+  { endpointKey: "GET /todos/:id" }
+);
+```
+
+Both `typedFetch` and `tFetch` are identical functions.
+
+## What Gets Stored
+
+<Note>
+- `.typed-fetch/registry.json` contains **only structure metadata**, not actual response values
+- When `strictPrivacyMode` is enabled (default), raw request paths are not stored
+- No sensitive data is persisted to disk
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Workflow" icon="code" href="/guides/development-workflow">
+    Learn the recommended workflow with auto-generation
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Explore all configuration options
+  </Card>
+  <Card title="Browser Usage" icon="browser" href="/guides/browser-usage">
+    Use typedFetch in browser applications
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-commands">
+    Master all CLI commands
+  </Card>
+</CardGroup>

@@ -1,0 +1,203 @@
+---
+title: Installation
+description: Install Typed Fetch using npm, yarn, or pnpm, and set up the optional VS Code extension
+---
+
+# Installation
+
+Get started with Typed Fetch in your project by installing the package and optionally configuring the VS Code extension.
+
+## Requirements
+
+<Note>
+  **Node.js 18 or higher** is required to use Typed Fetch.
+</Note>
+
+Before installing, ensure your environment meets the following requirements:
+
+- **Node.js**: Version 18 or higher
+- **TypeScript**: Version 4.5 or higher (recommended)
+- **Package Manager**: npm, yarn, or pnpm
+
+You can check your Node.js version with:
+
+```bash
+node --version
+```
+
+## Install the Package
+
+Install Typed Fetch using your preferred package manager:
+
+<CodeGroup>
+
+```bash npm
+npm install @phumudzo/typed-fetch
+```
+
+```bash yarn
+yarn add @phumudzo/typed-fetch
+```
+
+```bash pnpm
+pnpm add @phumudzo/typed-fetch
+```
+
+</CodeGroup>
+
+This installs both the runtime library and CLI tools:
+
+- **Runtime**: `typedFetch` function for making type-safe API calls
+- **CLI**: `typed-fetch` command for generating types and managing the registry
+
+## Verify Installation
+
+After installation, verify the CLI is available:
+
+```bash
+npx typed-fetch --version
+```
+
+You should see the version number printed to the console.
+
+## Initialize Configuration
+
+Run the init command to create a default configuration file:
+
+```bash
+npx typed-fetch init
+```
+
+This creates `typed-fetch.config.json` in your project root with sensible defaults:
+
+```json typed-fetch.config.json
+{
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts",
+  "include": [],
+  "exclude": [],
+  "dynamicSegmentPatterns": ["numeric", "uuid", "hash"],
+  "maxDepth": 8,
+  "maxArraySample": 32,
+  "ignoreFieldNames": ["password", "token", "secret", "authorization"],
+  "strictPrivacyMode": true,
+  "observerMode": "auto",
+  "browserStorageKey": "__typed_fetch_registry__",
+  "syncUrl": "http://127.0.0.1:43111/sync",
+  "syncTimeoutMs": 1500
+}
+```
+
+<Tip>
+  The default configuration enables `strictPrivacyMode`, which prevents storing raw request paths and sensitive field values in the registry.
+</Tip>
+
+## Add to .gitignore
+
+You should ignore the runtime registry file but **commit the generated types**:
+
+```bash .gitignore
+# Typed Fetch runtime registry (do not commit)
+.typed-fetch/
+
+# Keep generated types committed for team consistency
+# generated/typed-fetch.d.ts
+```
+
+<Note>
+  Committing `generated/typed-fetch.d.ts` ensures your entire team gets consistent type inference without running the same API requests.
+</Note>
+
+## VS Code Extension (Optional)
+
+The **Typed Fetch Tools** extension provides in-editor workflows for a smoother development experience.
+
+### Features
+
+- **Generate types** manually from the Command Palette
+- **Start/stop listener** without leaving your editor
+- **Run current file** and regenerate types in one step
+- **CodeLens actions** on `typedFetch`/`tFetch` calls
+- **Hover information** showing endpoint types
+
+### Installation
+
+<Steps>
+  <Step title="Open VS Code Extensions">
+    Press `Cmd+Shift+X` (Mac) or `Ctrl+Shift+X` (Windows/Linux) to open the Extensions view.
+  </Step>
+  
+  <Step title="Search for Typed Fetch Tools">
+    Search for `Typed Fetch Tools` or search by publisher: `phumudzo`.
+  </Step>
+  
+  <Step title="Install the extension">
+    Click **Install** and reload VS Code if prompted.
+  </Step>
+</Steps>
+
+Alternatively, install from the marketplace:
+
+**[Typed Fetch Tools on VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=phumudzo.typed-fetch-tools)**
+
+### Using the Extension
+
+Once installed, you can:
+
+- Open the Command Palette (`Cmd+Shift+P` or `Ctrl+Shift+P`) and search for "Typed Fetch"
+- Use CodeLens actions that appear above `typedFetch` calls in your code
+- Hover over `typedFetch` calls to see type information
+
+<Tip>
+  The VS Code extension is especially useful when working with full-stack apps where you need to frequently regenerate types as you develop.
+</Tip>
+
+## Project Structure
+
+After installation and initialization, your project structure will include:
+
+```
+my-project/
+├── .typed-fetch/
+│   └── registry.json          # Runtime observation data (gitignored)
+├── generated/
+│   └── typed-fetch.d.ts       # Generated types (commit this)
+├── typed-fetch.config.json    # Configuration
+└── src/
+    └── api.ts                 # Your API client code
+```
+
+## TypeScript Configuration
+
+Ensure your `tsconfig.json` includes the generated types directory:
+
+```json tsconfig.json
+{
+  "compilerOptions": {
+    "types": ["node"],
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/**/*",
+    "generated/**/*"  // Include generated types
+  ]
+}
+```
+
+<Note>
+  TypeScript will automatically pick up the generated `typed-fetch.d.ts` file because it uses module augmentation to extend the core library types.
+</Note>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Build your first typed API client with a working example
+  </Card>
+  
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Learn about all configuration options and customization
+  </Card>
+</CardGroup>

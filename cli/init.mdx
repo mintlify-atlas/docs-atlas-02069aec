@@ -1,0 +1,133 @@
+---
+title: typed-fetch init
+description: Create typed-fetch configuration file and gitignore entries
+---
+
+## Overview
+
+The `typed-fetch init` command initializes a new Typed Fetch project by creating a configuration file and updating your `.gitignore` to exclude the registry directory.
+
+## Usage
+
+```bash
+typed-fetch init [options]
+```
+
+## Options
+
+### `--config <path>`
+
+Specify a custom path for the configuration file.
+
+- **Type:** `string`
+- **Default:** `typed-fetch.config.json`
+
+```bash
+typed-fetch init --config custom-config.json
+```
+
+### `--force`
+
+Overwrite existing configuration file if it already exists.
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+```bash
+typed-fetch init --force
+```
+
+## Behavior
+
+### Configuration File Creation
+
+The command creates a new configuration file with the following default settings:
+
+```json
+{
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts",
+  "include": [],
+  "exclude": [],
+  "dynamicSegmentPatterns": ["numeric", "uuid", "hash"],
+  "maxDepth": 8,
+  "maxArraySample": 32,
+  "ignoreFieldNames": ["password", "token", "secret", "authorization"],
+  "strictPrivacyMode": true,
+  "observerMode": "auto",
+  "browserStorageKey": "__typed_fetch_registry__",
+  "syncTimeoutMs": 1500
+}
+```
+
+### Gitignore Updates
+
+The command automatically adds `.typed-fetch/` to your `.gitignore` file to prevent committing the registry:
+
+- If `.gitignore` doesn't exist, it creates one
+- If `.typed-fetch/` is already present, it skips adding it again
+- Ensures proper line breaks for clean formatting
+
+## Examples
+
+### Initialize with Default Settings
+
+```bash
+typed-fetch init
+```
+
+**Output:**
+```
+Initialized typed-fetch.config.json
+```
+
+### Initialize with Custom Config Path
+
+```bash
+typed-fetch init --config config/typed-fetch.json
+```
+
+**Output:**
+```
+Initialized config/typed-fetch.json
+```
+
+### Overwrite Existing Configuration
+
+```bash
+typed-fetch init --force
+```
+
+**Output:**
+```
+Initialized typed-fetch.config.json
+```
+
+### When Config Already Exists
+
+```bash
+typed-fetch init
+```
+
+**Output:**
+```
+Config exists: typed-fetch.config.json. Use --force to overwrite.
+```
+
+<Note>
+  The init command will not overwrite an existing configuration file unless you use the `--force` flag. This prevents accidental loss of custom configuration.
+</Note>
+
+## Next Steps
+
+After initializing your project:
+
+1. Review and customize the generated `typed-fetch.config.json`
+2. Start the listener with `typed-fetch listen`
+3. Make API requests in your application
+4. Generate types with `typed-fetch generate`
+
+## Exit Codes
+
+- **0** - Success
+- **1** - CLI error or unexpected failure

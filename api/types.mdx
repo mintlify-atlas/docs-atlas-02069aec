@@ -1,0 +1,452 @@
+---
+title: 'TypeScript Types'
+description: 'Complete reference for all exported TypeScript types in Typed Fetch'
+---
+
+## Core Types
+
+### ShapeNode
+
+Represents the inferred structure of a JSON value. Used for tracking response shapes.
+
+```typescript
+type ShapeNode =
+  | { kind: "void" }
+  | { kind: "unknown" }
+  | { kind: "null" }
+  | { kind: "boolean" }
+  | { kind: "number" }
+  | { kind: "string" }
+  | { kind: "array"; items: ShapeNode }
+  | { kind: "object"; fields: Record<string, ObjectField> }
+  | { kind: "union"; variants: ShapeNode[] };
+```
+
+#### Shape Kinds
+
+<ResponseField name="void" type="{ kind: 'void' }">
+  Represents no response body (e.g., 204 No Content).
+</ResponseField>
+
+<ResponseField name="unknown" type="{ kind: 'unknown' }">
+  Unable to determine the type. Used for non-JSON responses or parsing failures.
+</ResponseField>
+
+<ResponseField name="null" type="{ kind: 'null' }">
+  Represents a JSON `null` value.
+</ResponseField>
+
+<ResponseField name="boolean" type="{ kind: 'boolean' }">
+  Represents a JSON boolean (`true` or `false`).
+</ResponseField>
+
+<ResponseField name="number" type="{ kind: 'number' }">
+  Represents a JSON number.
+</ResponseField>
+
+<ResponseField name="string" type="{ kind: 'string' }">
+  Represents a JSON string.
+</ResponseField>
+
+<ResponseField name="array" type="{ kind: 'array'; items: ShapeNode }">
+  Represents a JSON array. The `items` field describes the shape of array elements.
+  
+  ```typescript
+  // Example: Array of numbers
+  { kind: "array", items: { kind: "number" } }
+  ```
+</ResponseField>
+
+<ResponseField name="object" type="{ kind: 'object'; fields: Record<string, ObjectField> }">
+  Represents a JSON object. The `fields` map contains the shape of each property.
+  
+  ```typescript
+  // Example: { name: string, age: number }
+  {
+    kind: "object",
+    fields: {
+      name: { shape: { kind: "string" } },
+      age: { shape: { kind: "number" } }
+    }
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="union" type="{ kind: 'union'; variants: ShapeNode[] }">
+  Represents multiple possible shapes. Used when different observations show different structures.
+  
+  ```typescript
+  // Example: string | number
+  {
+    kind: "union",
+    variants: [
+      { kind: "string" },
+      { kind: "number" }
+    ]
+  }
+  ```
+</ResponseField>
+
+### ObjectField
+
+Describes a single field within an object shape.
+
+```typescript
+type ObjectField = {
+  shape: ShapeNode;
+  optional?: boolean;
+  nullable?: boolean;
+};
+```
+
+<ResponseField name="shape" type="ShapeNode" required>
+  The inferred shape of this field's value.
+</ResponseField>
+
+<ResponseField name="optional" type="boolean">
+  If `true`, this field may be absent from the object. Generates as `field?: type` in TypeScript.
+</ResponseField>
+
+<ResponseField name="nullable" type="boolean">
+  If `true`, this field may be `null`. Generates as `field: type | null` in TypeScript.
+</ResponseField>
+
+#### Examples
+
+```typescript
+// Required string field
+{ shape: { kind: "string" } }
+
+// Optional number field
+{ shape: { kind: "number" }, optional: true }
+
+// Nullable boolean field
+{ shape: { kind: "boolean" }, nullable: true }
+
+// Optional and nullable array
+{
+  shape: { kind: "array", items: { kind: "string" } },
+  optional: true,
+  nullable: true
+}
+```
+
+## Configuration Types
+
+### TypedFetchConfig
+
+Complete configuration object for Typed Fetch behavior.
+
+```typescript
+type TypedFetchConfig = {
+  registryPath: string;
+  generatedPath: string;
+  include: string[];
+  exclude: string[];
+  dynamicSegmentPatterns: DynamicSegmentPattern[];
+  maxDepth: number;
+  maxArraySample: number;
+  ignoreFieldNames: string[];
+  strictPrivacyMode: boolean;
+  observerMode: "auto" | "file" | "localStorage" | "none";
+  browserStorageKey: string;
+  syncUrl?: string;
+  syncTimeoutMs: number;
+};
+```
+
+<ResponseField name="registryPath" type="string" default=".typed-fetch/registry.json">
+  Path where the observation registry is stored (Node.js only).
+</ResponseField>
+
+<ResponseField name="generatedPath" type="string" default=".typed-fetch/generated.ts">
+  Path where generated TypeScript types are written.
+</ResponseField>
+
+<ResponseField name="include" type="string[]" default="['/**']">
+  Glob patterns for endpoints to track. Only matching endpoints are observed.
+  
+  ```typescript
+  include: ['/api/**', '/v1/**']
+  ```
+</ResponseField>
+
+<ResponseField name="exclude" type="string[]" default="[]">
+  Glob patterns for endpoints to ignore. Takes precedence over `include`.
+  
+  ```typescript
+  exclude: ['/api/health', '/api/internal/**']
+  ```
+</ResponseField>
+
+<ResponseField name="dynamicSegmentPatterns" type="DynamicSegmentPattern[]" default="['numeric', 'uuid', 'hash']">
+  Patterns to detect and normalize dynamic URL segments.
+  
+  - `"numeric"`: Matches numeric IDs (e.g., `/users/123` → `/users/:id`)
+  - `"uuid"`: Matches UUID v4 identifiers
+  - `"hash"`: Matches hex hashes (e.g., commit SHAs)
+</ResponseField>
+
+<ResponseField name="maxDepth" type="number" default="20">
+  Maximum nesting depth for shape inference. Prevents infinite recursion.
+</ResponseField>
+
+<ResponseField name="maxArraySample" type="number" default="100">
+  Maximum number of array elements to analyze for shape inference.
+</ResponseField>
+
+<ResponseField name="ignoreFieldNames" type="string[]" default="[]">
+  Field names to exclude from shape tracking (e.g., sensitive data).
+  
+  ```typescript
+  ignoreFieldNames: ['password', 'ssn', 'creditCard']
+  ```
+</ResponseField>
+
+<ResponseField name="strictPrivacyMode" type="boolean" default="false">
+  If `true`, raw URL paths are not stored in observations. Only endpoint keys are recorded.
+</ResponseField>
+
+<ResponseField name="observerMode" type="'auto' | 'file' | 'localStorage' | 'none'" default="'auto'">
+  Controls how observations are stored:
+  - `"auto"`: Automatically selects `file` (Node.js) or `localStorage` (browser)
+  - `"file"`: Force file system storage (Node.js only)
+  - `"localStorage"`: Force browser localStorage
+  - `"none"`: Disable observation completely
+</ResponseField>
+
+<ResponseField name="browserStorageKey" type="string" default="'typed-fetch-registry'">
+  localStorage key for browser-based registries.
+</ResponseField>
+
+<ResponseField name="syncUrl" type="string | undefined">
+  Optional URL to sync observations to a remote server.
+  
+  ```typescript
+  syncUrl: 'https://api.example.com/typed-fetch/sync'
+  ```
+</ResponseField>
+
+<ResponseField name="syncTimeoutMs" type="number" default="5000">
+  Timeout in milliseconds for remote sync requests.
+</ResponseField>
+
+### DynamicSegmentPattern
+
+Patterns for detecting dynamic URL segments.
+
+```typescript
+type DynamicSegmentPattern = "numeric" | "uuid" | "hash";
+```
+
+<ResponseField name="numeric" type="'numeric'">
+  Matches numeric IDs like `123`, `456789`.
+  
+  Example: `/users/123/posts/456` → `/users/:id/posts/:id`
+</ResponseField>
+
+<ResponseField name="uuid" type="'uuid'">
+  Matches UUIDv4 identifiers.
+  
+  Example: `/users/550e8400-e29b-41d4-a716-446655440000` → `/users/:id`
+</ResponseField>
+
+<ResponseField name="hash" type="'hash'">
+  Matches hexadecimal hashes (e.g., Git commit SHAs).
+  
+  Example: `/commits/a3f2b1c` → `/commits/:id`
+</ResponseField>
+
+## Registry Types
+
+### Registry
+
+The complete observation registry structure.
+
+```typescript
+type Registry = {
+  version: number;
+  endpoints: Record<string, EndpointBucket>;
+};
+```
+
+<ResponseField name="version" type="number">
+  Schema version for the registry format. Currently `1`.
+</ResponseField>
+
+<ResponseField name="endpoints" type="Record<string, EndpointBucket>">
+  Map of endpoint keys to their observed response data.
+</ResponseField>
+
+### EndpointBucket
+
+Stores all observed responses for a single endpoint.
+
+```typescript
+type EndpointBucket = {
+  responses: Record<string, ShapeNode>;
+  meta: {
+    seenCount: number;
+    lastSeenAt: string;
+    observedPaths?: string[];
+  };
+};
+```
+
+<ResponseField name="responses" type="Record<string, ShapeNode>">
+  Map of status codes to their response shapes.
+  
+  ```typescript
+  {
+    "200": { kind: "object", fields: { ... } },
+    "404": { kind: "object", fields: { error: { shape: { kind: "string" } } } }
+  }
+  ```
+</ResponseField>
+
+<ResponseField name="meta" type="object">
+  Metadata about endpoint observations.
+  
+  <Expandable title="meta properties">
+    <ResponseField name="seenCount" type="number">
+      Total number of times this endpoint has been observed.
+    </ResponseField>
+    
+    <ResponseField name="lastSeenAt" type="string">
+      ISO 8601 timestamp of the most recent observation.
+    </ResponseField>
+    
+    <ResponseField name="observedPaths" type="string[] | undefined">
+      Raw URL paths observed (only if `strictPrivacyMode` is `false`).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Request Types
+
+### TypedFetchRequestInit
+
+Standard fetch options. An alias for the native `RequestInit` type.
+
+```typescript
+type TypedFetchRequestInit = RequestInit;
+```
+
+Includes all standard fetch options:
+- `method`: HTTP method (GET, POST, etc.)
+- `headers`: Request headers
+- `body`: Request body
+- `signal`: AbortSignal for cancellation
+- `credentials`: CORS credentials mode
+- `cache`: Cache mode
+- And all other standard fetch options
+
+### TypedFetchSuccessStatuses
+
+Union type of all HTTP status codes considered "successful".
+
+```typescript
+type TypedFetchSuccessStatuses =
+  | 200  // OK
+  | 201  // Created
+  | 202  // Accepted
+  | 203  // Non-Authoritative Information
+  | 204  // No Content
+  | 205  // Reset Content
+  | 206  // Partial Content
+  | 207  // Multi-Status
+  | 208  // Already Reported
+  | 226; // IM Used
+```
+
+These status codes result in `ok: true` in the [TypedFetchResult](/api/result-object).
+
+## Sync Types
+
+### ObservationPayload
+
+Payload sent to remote sync endpoints.
+
+```typescript
+type ObservationPayload = {
+  endpointKey: string;
+  status: number;
+  shape: ShapeNode;
+  observedAt: string;
+  source: "node" | "browser";
+};
+```
+
+<ResponseField name="endpointKey" type="string">
+  The endpoint identifier (e.g., `"GET /users/:id"`).
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code from the response.
+</ResponseField>
+
+<ResponseField name="shape" type="ShapeNode">
+  Inferred shape of the response data.
+</ResponseField>
+
+<ResponseField name="observedAt" type="string">
+  ISO 8601 timestamp of when the observation occurred.
+</ResponseField>
+
+<ResponseField name="source" type="'node' | 'browser'">
+  Runtime environment where the observation was captured.
+</ResponseField>
+
+### RegistrySyncPayload
+
+Union type for sync payloads.
+
+```typescript
+type RegistrySyncPayload =
+  | { type: "observation"; observation: ObservationPayload }
+  | { type: "registry"; registry: Registry };
+```
+
+<ResponseField name="observation" type="{ type: 'observation'; observation: ObservationPayload }">
+  Single observation sync. Sent after each tracked request.
+</ResponseField>
+
+<ResponseField name="registry" type="{ type: 'registry'; registry: Registry }">
+  Full registry sync. Used for batch synchronization.
+</ResponseField>
+
+## Generated Types
+
+### TypedFetchGeneratedResponses
+
+Interface augmented by generated types. Initially empty.
+
+```typescript
+interface TypedFetchGeneratedResponses {}
+```
+
+After running `npx typed-fetch generate`, this interface is augmented:
+
+```typescript
+// In .typed-fetch/generated.ts
+declare module 'typed-fetch' {
+  interface TypedFetchGeneratedResponses {
+    'GET /users/:id': {
+      200: { id: number; name: string; email: string };
+      404: { error: string };
+    };
+    'POST /orders': {
+      201: { orderId: string; total: number };
+      400: { errors: string[] };
+    };
+  }
+}
+```
+
+This enables full type safety for endpoint-specific responses.
+
+## See Also
+
+- [typedFetch() Function](/api/typed-fetch) - Main API usage
+- [TypedFetchResult](/api/result-object) - Return value structure
+- [Configuration](/guides/configuration) - Setting up typed-fetch.config.json

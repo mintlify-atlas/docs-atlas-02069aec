@@ -1,0 +1,664 @@
+---
+title: "Configuration"
+description: "Complete reference for typed-fetch.config.json with all available options"
+---
+
+## Configuration File
+
+Typed Fetch uses a JSON configuration file to customize behavior. By default, it looks for `typed-fetch.config.json` in your project root.
+
+```bash
+typed-fetch init  # Creates default config
+```
+
+## Default Configuration
+
+Here's the complete default configuration:
+
+```json typed-fetch.config.json
+{
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts",
+  "include": [],
+  "exclude": [],
+  "dynamicSegmentPatterns": ["numeric", "uuid", "hash"],
+  "maxDepth": 8,
+  "maxArraySample": 32,
+  "ignoreFieldNames": ["password", "token", "secret", "authorization"],
+  "strictPrivacyMode": true,
+  "observerMode": "auto",
+  "browserStorageKey": "__typed_fetch_registry__",
+  "syncUrl": "http://127.0.0.1:43111/sync",
+  "syncTimeoutMs": 1500
+}
+```
+
+---
+
+## Core Options
+
+### registryPath
+
+**Type:** `string`  
+**Default:** `".typed-fetch/registry.json"`
+
+Path where captured response shape metadata is stored.
+
+```json
+{
+  "registryPath": ".typed-fetch/registry.json"
+}
+```
+
+<Note>
+This file should be in `.gitignore`. The `init` command adds it automatically.
+</Note>
+
+**Use cases:**
+- Monorepo: `"packages/api/.typed-fetch/registry.json"`
+- Shared location: `".cache/typed-fetch/registry.json"`
+
+---
+
+### generatedPath
+
+**Type:** `string`  
+**Default:** `"generated/typed-fetch.d.ts"`
+
+Path where generated TypeScript declaration types are written.
+
+```json
+{
+  "generatedPath": "generated/typed-fetch.d.ts"
+}
+```
+
+<Warning>
+This file **should be committed** to version control so your team gets type inference without running the app.
+</Warning>
+
+**Use cases:**
+- Custom location: `"src/types/typed-fetch.d.ts"`
+- Monorepo: `"packages/api/generated/typed-fetch.d.ts"`
+
+---
+
+## Filtering
+
+### include
+
+**Type:** `string[]`  
+**Default:** `[]` (include all)
+
+Glob patterns for paths to track. If empty, all paths are included.
+
+```json
+{
+  "include": ["/api/**", "/v1/**"]
+}
+```
+
+**Examples:**
+
+<CodeGroup>
+```json API Only
+{
+  "include": ["/api/**"]
+}
+```
+
+```json Multiple Patterns
+{
+  "include": ["/api/**", "/graphql", "/v1/**"]
+}
+```
+</CodeGroup>
+
+<Tip>
+Use `include` to track only your API routes and ignore third-party endpoints.
+</Tip>
+
+---
+
+### exclude
+
+**Type:** `string[]`  
+**Default:** `[]`
+
+Glob patterns for paths to ignore. Takes precedence over `include`.
+
+```json
+{
+  "exclude": ["/health", "/metrics", "/internal/**"]
+}
+```
+
+**Common exclusions:**
+
+```json
+{
+  "exclude": [
+    "/health",
+    "/metrics",
+    "/internal/**",
+    "/_next/**",
+    "/static/**"
+  ]
+}
+```
+
+---
+
+## Path Normalization
+
+### dynamicSegmentPatterns
+
+**Type:** `Array<"numeric" | "uuid" | "hash">`  
+**Default:** `["numeric", "uuid", "hash"]`
+
+Automatic detection patterns for dynamic path segments.
+
+```json
+{
+  "dynamicSegmentPatterns": ["numeric", "uuid", "hash"]
+}
+```
+
+**Pattern definitions:**
+
+| Pattern | Matches | Example |
+|---------|---------|----------|
+| `numeric` | Numbers, including floats | `/users/123`, `/items/3.14` |
+| `uuid` | UUIDs (v4, with or without hyphens) | `/posts/550e8400-e29b-41d4-a716-446655440000` |
+| `hash` | Hex strings (8+ chars) | `/commits/a1b2c3d4e5f6` |
+
+**Behavior:**
+
+When enabled, these patterns automatically normalize dynamic segments:
+
+```
+/users/123       → /users/:param
+/users/456       → /users/:param  (same endpoint)
+/posts/abc-uuid  → /posts/:param
+/files/a1b2c3d4  → /files/:param
+```
+
+<Note>
+This helps group requests to the same logical endpoint even when path parameters differ.
+</Note>
+
+**Disable specific patterns:**
+
+```json Only UUIDs
+{
+  "dynamicSegmentPatterns": ["uuid"]
+}
+```
+
+```json Disable All
+{
+  "dynamicSegmentPatterns": []
+}
+```
+
+---
+
+## Shape Inference
+
+### maxDepth
+
+**Type:** `number` (positive integer)  
+**Default:** `8`
+
+Maximum nesting depth when inferring object shapes. Deeper structures become `unknown`.
+
+```json
+{
+  "maxDepth": 8
+}
+```
+
+**Use cases:**
+
+<CodeGroup>
+```json Shallow APIs
+{
+  "maxDepth": 4
+}
+```
+
+```json Deep Nested Data
+{
+  "maxDepth": 12
+}
+```
+</CodeGroup>
+
+<Warning>
+Very high values may impact performance and generate complex types. Most APIs work well with 6-10.
+</Warning>
+
+---
+
+### maxArraySample
+
+**Type:** `number` (positive integer)  
+**Default:** `32`
+
+Maximum number of array elements to sample when inferring array item types.
+
+```json
+{
+  "maxArraySample": 32
+}
+```
+
+**Behavior:**
+
+For large arrays, only the first `maxArraySample` items are analyzed:
+
+```ts
+// Array with 1000 items - only first 32 are sampled
+[
+  { id: 1, name: "Alice" },
+  { id: 2, name: "Bob" },
+  // ... samples 30 more ...
+  // ... skips remaining 968 ...
+]
+```
+
+**Use cases:**
+
+<CodeGroup>
+```json Small Arrays
+{
+  "maxArraySample": 10
+}
+```
+
+```json Large Datasets
+{
+  "maxArraySample": 100
+}
+```
+</CodeGroup>
+
+<Tip>
+Higher values provide more accurate union types but increase processing time. 32 is a good balance for most use cases.
+</Tip>
+
+---
+
+## Privacy
+
+### ignoreFieldNames
+
+**Type:** `string[]`  
+**Default:** `["password", "token", "secret", "authorization"]`
+
+Field names to exclude from shape inference (case-insensitive). These fields become `unknown` in generated types.
+
+```json
+{
+  "ignoreFieldNames": ["password", "token", "secret", "authorization"]
+}
+```
+
+**Custom sensitive fields:**
+
+```json
+{
+  "ignoreFieldNames": [
+    "password",
+    "token",
+    "secret",
+    "authorization",
+    "apiKey",
+    "privateKey",
+    "ssn",
+    "creditCard"
+  ]
+}
+```
+
+<Note>
+- Matching is **case-insensitive**: `"password"` matches `password`, `Password`, `PASSWORD`
+- Only the field name is checked, not the value
+- Nested fields with matching names are also ignored
+</Note>
+
+---
+
+### strictPrivacyMode
+
+**Type:** `boolean`  
+**Default:** `true`
+
+When enabled, raw observed request paths are **not** stored in the registry.
+
+```json
+{
+  "strictPrivacyMode": true
+}
+```
+
+**With `strictPrivacyMode: true` (default):**
+
+```json .typed-fetch/registry.json
+{
+  "endpoints": {
+    "GET /users/:param": {
+      "responses": { ... },
+      "meta": {
+        "seenCount": 5,
+        "lastSeenAt": "2026-03-04T10:30:00.000Z"
+        // No observedPaths field
+      }
+    }
+  }
+}
+```
+
+**With `strictPrivacyMode: false`:**
+
+```json .typed-fetch/registry.json
+{
+  "endpoints": {
+    "GET /users/:param": {
+      "responses": { ... },
+      "meta": {
+        "seenCount": 5,
+        "lastSeenAt": "2026-03-04T10:30:00.000Z",
+        "observedPaths": ["/users/123", "/users/456"]
+      }
+    }
+  }
+}
+```
+
+<Warning>
+Disabling strict privacy mode may expose actual IDs, usernames, or other path segments. Only disable in trusted environments.
+</Warning>
+
+---
+
+## Observer Behavior
+
+### observerMode
+
+**Type:** `"auto" | "file" | "localStorage" | "none"`  
+**Default:** `"auto"`
+
+Controls how observations are persisted.
+
+```json
+{
+  "observerMode": "auto"
+}
+```
+
+**Modes:**
+
+| Mode | Behavior |
+|------|----------|
+| `"auto"` | Node.js → file system, Browser → localStorage |
+| `"file"` | Always use file system (Node.js only) |
+| `"localStorage"` | Always use localStorage (browser only) |
+| `"none"` | Disable observation (responses still work) |
+
+**Use cases:**
+
+<CodeGroup>
+```json Server Only
+{
+  "observerMode": "file"
+}
+```
+
+```json Browser Only
+{
+  "observerMode": "localStorage"
+}
+```
+
+```json Disable Tracking
+{
+  "observerMode": "none"
+}
+```
+</CodeGroup>
+
+<Tip>
+Use `"none"` in production to disable observation while keeping the type-safe request/response handling.
+</Tip>
+
+---
+
+## Browser Settings
+
+### browserStorageKey
+
+**Type:** `string`  
+**Default:** `"__typed_fetch_registry__"`
+
+localStorage key used to store the registry in browser environments.
+
+```json
+{
+  "browserStorageKey": "__typed_fetch_registry__"
+}
+```
+
+**Custom key:**
+
+```json
+{
+  "browserStorageKey": "myapp_api_registry"
+}
+```
+
+<Note>
+If you use multiple apps on the same domain, use unique keys to avoid conflicts.
+</Note>
+
+---
+
+## Sync Settings
+
+### syncUrl
+
+**Type:** `string | undefined`  
+**Default:** `undefined`
+
+URL of the listener server for syncing observations from browser and Node.js environments.
+
+```json
+{
+  "syncUrl": "http://127.0.0.1:43111/sync"
+}
+```
+
+**When to use:**
+
+<Steps>
+  <Step title="Start listener">
+    ```bash
+    typed-fetch listen
+    ```
+  </Step>
+  
+  <Step title="Set sync URL">
+    ```json
+    {
+      "syncUrl": "http://127.0.0.1:43111/sync"
+    }
+    ```
+  </Step>
+  
+  <Step title="Run your app">
+    Observations automatically sync to the listener.
+  </Step>
+</Steps>
+
+**Custom port:**
+
+```json
+{
+  "syncUrl": "http://127.0.0.1:8080/sync"
+}
+```
+
+<Warning>
+Only set `syncUrl` during development. Remove it or set to `undefined` in production.
+</Warning>
+
+---
+
+### syncTimeoutMs
+
+**Type:** `number` (positive integer)  
+**Default:** `1500`
+
+Timeout in milliseconds for sync requests to the listener.
+
+```json
+{
+  "syncTimeoutMs": 1500
+}
+```
+
+**Use cases:**
+
+<CodeGroup>
+```json Fast Network
+{
+  "syncTimeoutMs": 500
+}
+```
+
+```json Slow Network
+{
+  "syncTimeoutMs": 3000
+}
+```
+</CodeGroup>
+
+<Note>
+Sync failures are silently ignored and never block your requests. This timeout is best-effort only.
+</Note>
+
+---
+
+## Environment-Specific Configs
+
+Use different configs for different environments:
+
+<CodeGroup>
+```json Development
+// typed-fetch.config.dev.json
+{
+  "syncUrl": "http://127.0.0.1:43111/sync",
+  "observerMode": "auto",
+  "strictPrivacyMode": false
+}
+```
+
+```json Production
+// typed-fetch.config.prod.json
+{
+  "observerMode": "none",
+  "strictPrivacyMode": true
+}
+```
+
+```json CI
+// typed-fetch.config.ci.json
+{
+  "observerMode": "none"
+}
+```
+</CodeGroup>
+
+Load with `--config`:
+
+```bash
+typed-fetch generate --config typed-fetch.config.dev.json
+```
+
+---
+
+## Monorepo Configuration
+
+For monorepos, create separate configs per package:
+
+```bash Project Structure
+monorepo/
+├── packages/
+│   ├── api/
+│   │   ├── typed-fetch.config.json
+│   │   ├── .typed-fetch/
+│   │   └── generated/
+│   └── web/
+│       ├── typed-fetch.config.json
+│       ├── .typed-fetch/
+│       └── generated/
+└── package.json
+```
+
+**packages/api/typed-fetch.config.json:**
+
+```json
+{
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts",
+  "include": ["/api/**"]
+}
+```
+
+**packages/web/typed-fetch.config.json:**
+
+```json
+{
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts",
+  "observerMode": "localStorage",
+  "syncUrl": "http://127.0.0.1:43111/sync"
+}
+```
+
+---
+
+## Validation
+
+Invalid config values fall back to defaults:
+
+```json Invalid Config
+{
+  "maxDepth": -5,           // → Falls back to 8
+  "maxArraySample": "ten",  // → Falls back to 32
+  "observerMode": "invalid" // → Falls back to "auto"
+}
+```
+
+<Note>
+Typed Fetch validates your config and uses safe defaults for invalid values. Check the console for warnings.
+</Note>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Basic Usage" icon="book" href="/guides/basic-usage">
+    Learn how to use typedFetch in your code
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-commands">
+    Master all CLI commands
+  </Card>
+  <Card title="Browser Usage" icon="browser" href="/guides/browser-usage">
+    Configure for browser environments
+  </Card>
+  <Card title="Development Workflow" icon="code" href="/guides/development-workflow">
+    Optimize your development process
+  </Card>
+</CardGroup>

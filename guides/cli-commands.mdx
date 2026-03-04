@@ -1,0 +1,442 @@
+---
+title: "CLI Commands"
+description: "Complete reference for all typed-fetch CLI commands with examples and options"
+---
+
+## Overview
+
+The `typed-fetch` CLI provides commands for initializing projects, generating types, checking type freshness, cleaning artifacts, and running a development listener server.
+
+<Note>
+All commands accept the `--config <path>` option for monorepos or custom config locations.
+</Note>
+
+## Global Options
+
+```bash
+typed-fetch --version   # Show CLI version
+typed-fetch --help      # Show help for all commands
+```
+
+## init
+
+Create a `typed-fetch.config.json` file and add `.typed-fetch/` to your `.gitignore`.
+
+### Usage
+
+```bash
+typed-fetch init [options]
+```
+
+### Options
+
+| Option | Description |
+|--------|-------------|
+| `--config <path>` | Custom config file path (default: `typed-fetch.config.json`) |
+| `--force` | Overwrite existing config file |
+
+### Examples
+
+<CodeGroup>
+```bash Default
+typed-fetch init
+```
+
+```bash Custom Path
+typed-fetch init --config packages/api/typed-fetch.config.json
+```
+
+```bash Force Overwrite
+typed-fetch init --force
+```
+</CodeGroup>
+
+### Output
+
+<CodeGroup>
+```bash Success
+Initialized typed-fetch.config.json
+```
+
+```bash Already Exists
+Config exists: typed-fetch.config.json. Use --force to overwrite.
+```
+</CodeGroup>
+
+### What It Does
+
+<Steps>
+  <Step title="Creates config file">
+    Generates `typed-fetch.config.json` with default settings.
+  </Step>
+  
+  <Step title="Updates .gitignore">
+    Adds `.typed-fetch/` to `.gitignore` if not already present.
+  </Step>
+</Steps>
+
+<Tip>
+Run `init` once per project. For monorepos, run it in each package that uses typed-fetch.
+</Tip>
+
+---
+
+## generate
+
+Generate TypeScript declaration types from the captured response registry.
+
+### Usage
+
+```bash
+typed-fetch generate [options]
+```
+
+### Options
+
+| Option | Description |
+|--------|-------------|
+| `--config <path>` | Path to config file |
+
+### Examples
+
+<CodeGroup>
+```bash Default
+typed-fetch generate
+```
+
+```bash Custom Config
+typed-fetch generate --config packages/api/typed-fetch.config.json
+```
+</CodeGroup>
+
+### Output
+
+```bash Terminal Output
+Generated generated/typed-fetch.d.ts
+```
+
+If there are issues during generation:
+
+```bash With Warnings
+Generated generated/typed-fetch.d.ts
+Warning Endpoint "GET /users/:id" has no captured responses
+Warning Maximum depth exceeded for endpoint "POST /data"
+```
+
+### When to Run
+
+- After running your application or test suite
+- When you want to capture new API endpoints
+- Before committing code changes that affect API calls
+
+<Note>
+The generated file should be committed to version control so your team gets type inference without running the app.
+</Note>
+
+---
+
+## check
+
+Verify that generated types are up-to-date with the registry. Useful for CI/CD pipelines.
+
+### Usage
+
+```bash
+typed-fetch check [options]
+```
+
+### Options
+
+| Option | Description |
+|--------|-------------|
+| `--config <path>` | Path to config file |
+
+### Examples
+
+<CodeGroup>
+```bash Local Check
+typed-fetch check
+```
+
+```bash CI Pipeline
+# Add to your CI workflow
+typed-fetch check || (echo "Types are stale, run 'typed-fetch generate'" && exit 1)
+```
+</CodeGroup>
+
+### Output
+
+<CodeGroup>
+```bash Up-to-Date
+Up-to-date: generated/typed-fetch.d.ts
+```
+
+```bash Stale (exit code 1)
+Generated types are stale: generated/typed-fetch.d.ts. Run "typed-fetch generate".
+```
+</CodeGroup>
+
+### Use Cases
+
+- **CI/CD validation**: Ensure developers ran `generate` before pushing
+- **Pre-commit hooks**: Verify types are current
+- **Team workflows**: Catch uncommitted type changes
+
+<Warning>
+This command exits with code 1 if types are stale, which will fail CI builds.
+</Warning>
+
+---
+
+## clean
+
+Remove generated files and/or the response registry.
+
+### Usage
+
+```bash
+typed-fetch clean [options]
+```
+
+### Options
+
+| Option | Description |
+|--------|-------------|
+| `--config <path>` | Path to config file |
+| `--generated` | Remove only the generated types file |
+| `--registry` | Remove only the registry file |
+
+### Examples
+
+<CodeGroup>
+```bash Clean Everything
+# Removes both registry and generated types
+typed-fetch clean
+```
+
+```bash Clean Generated Only
+typed-fetch clean --generated
+```
+
+```bash Clean Registry Only
+typed-fetch clean --registry
+```
+</CodeGroup>
+
+### Output
+
+```bash
+Clean complete.
+```
+
+### When to Use
+
+- **Fresh start**: Remove all captured data and regenerate
+- **Schema changes**: Clear stale response shapes after API updates
+- **Testing**: Reset state between test runs
+
+<Tip>
+If you clean the registry, you'll need to run your app again to recapture responses before generating types.
+</Tip>
+
+---
+
+## listen
+
+Start a local HTTP server that receives observations from browser and server environments, merging them into a single registry and optionally auto-generating types.
+
+### Usage
+
+```bash
+typed-fetch listen [options]
+```
+
+### Options
+
+| Option | Description | Default |
+|--------|-------------|----------|
+| `--config <path>` | Path to config file | `typed-fetch.config.json` |
+| `--port <number>` | Listener port | `43111` |
+| `--host <host>` | Listener host | `127.0.0.1` |
+| `--allow-network` | Allow non-loopback clients | `false` |
+| `--no-generate` | Disable auto type generation on sync | Enabled by default |
+
+### Examples
+
+<CodeGroup>
+```bash Default
+typed-fetch listen
+```
+
+```bash Custom Port
+typed-fetch listen --port 8080
+```
+
+```bash Allow Network Access
+typed-fetch listen --allow-network --host 0.0.0.0
+```
+
+```bash No Auto-Generation
+typed-fetch listen --no-generate
+```
+</CodeGroup>
+
+### Output
+
+```bash Terminal
+ _                         _    __       _       _     
+| |_ _   _ _ __   ___  __| |  / _| __ _| |_ ___| |__  
+| __| | | | '_ \ / _ \/ _` | | |_ / _` | __/ __| '_ \ 
+| |_| |_| | |_) |  __/ (_| | |  _| (_| | || (__| | | |
+ \__|\__, | .__/ \___|\__,_| |_|  \__,_|\__\___|_| |_|
+     |___/|_|                                          
+
+╭─────────────────────────────────────────────────────╮
+│                                                     │
+│   Mode      Listener                                │
+│   Sync URL  http://127.0.0.1:43111/sync            │
+│   Scope     Localhost-only                          │
+│   Typegen   Auto-generate on sync                   │
+│   Health    http://127.0.0.1:43111/health          │
+│                                                     │
+│   Press Ctrl+C to stop listener.                    │
+│                                                     │
+╰─────────────────────────────────────────────────────╯
+```
+
+### How It Works
+
+<Steps>
+  <Step title="Start listener">
+    The server listens on the specified port for incoming observations.
+  </Step>
+  
+  <Step title="Configure sync URL">
+    Set `syncUrl` in your config:
+    
+    ```json typed-fetch.config.json
+    {
+      "syncUrl": "http://127.0.0.1:43111/sync"
+    }
+    ```
+  </Step>
+  
+  <Step title="Run your app">
+    Browser and Node.js requests automatically sync to the listener.
+  </Step>
+  
+  <Step title="Auto-generation">
+    Types are regenerated automatically after each sync (debounced by 200ms).
+  </Step>
+</Steps>
+
+### Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/sync` | POST | Receive observation or registry data |
+| `/health` | GET | Health check endpoint |
+
+### Security
+
+<Warning>
+By default, the listener only accepts connections from localhost. Use `--allow-network` carefully and only in trusted networks.
+</Warning>
+
+- **Default**: Only loopback addresses (127.0.0.1, ::1) can connect
+- **CORS**: Only local origins are allowed
+- **Network mode**: Use `--allow-network` to allow non-localhost clients
+
+### Development Workflow
+
+Leave the listener running during development:
+
+```bash
+# Terminal 1: Start listener
+typed-fetch listen
+
+# Terminal 2: Run your dev server
+npm run dev
+
+# Types auto-update as you use the app
+```
+
+See the [Development Workflow](/guides/development-workflow) guide for more details.
+
+---
+
+## Monorepo Usage
+
+For monorepos, use the `--config` option to target specific packages:
+
+<CodeGroup>
+```bash Package A
+typed-fetch generate --config packages/api/typed-fetch.config.json
+```
+
+```bash Package B
+typed-fetch generate --config packages/web/typed-fetch.config.json
+```
+
+```bash Shared Script
+#!/bin/bash
+typed-fetch generate --config packages/api/typed-fetch.config.json
+typed-fetch generate --config packages/web/typed-fetch.config.json
+```
+</CodeGroup>
+
+## Common Workflows
+
+### Initial Setup
+
+```bash
+typed-fetch init
+npm run dev  # Run app to capture responses
+typed-fetch generate
+git add generated/typed-fetch.d.ts typed-fetch.config.json .gitignore
+git commit -m "Add typed-fetch"
+```
+
+### Daily Development
+
+```bash
+# Terminal 1
+typed-fetch listen
+
+# Terminal 2
+npm run dev
+
+# Types update automatically
+```
+
+### Pre-Commit Check
+
+```bash
+typed-fetch check && git commit -m "Your message"
+```
+
+### CI Pipeline
+
+```yaml .github/workflows/ci.yml
+- name: Check types are up-to-date
+  run: npx typed-fetch check
+```
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Learn about all config options
+  </Card>
+  <Card title="Development Workflow" icon="code" href="/guides/development-workflow">
+    Optimize your dev workflow with the listener
+  </Card>
+  <Card title="Browser Usage" icon="browser" href="/guides/browser-usage">
+    Use typed-fetch in browser apps
+  </Card>
+  <Card title="VS Code Extension" icon="window" href="/guides/vscode-extension">
+    Install the VS Code extension
+  </Card>
+</CardGroup>

@@ -1,0 +1,222 @@
+---
+title: typed-fetch check
+description: Check if generated types are up-to-date with the registry
+---
+
+## Overview
+
+The `typed-fetch check` command verifies that your generated TypeScript declaration files are up-to-date with the current registry state. This is useful for CI/CD pipelines to ensure types haven't gone stale.
+
+## Usage
+
+```bash
+typed-fetch check [options]
+```
+
+## Options
+
+### `--config <path>`
+
+Specify a custom path to the configuration file.
+
+- **Type:** `string`
+- **Default:** `typed-fetch.config.json`
+
+```bash
+typed-fetch check --config custom-config.json
+```
+
+## Behavior
+
+### Verification Process
+
+1. **Loads Registry** - Reads the current registry from `registryPath`
+2. **Generates Expected Types** - Computes what the generated file should contain
+3. **Reads Actual File** - Reads the existing generated file from `generatedPath`
+4. **Compares Content** - Performs exact string comparison
+5. **Reports Result** - Exits with success (0) if up-to-date, failure (1) if stale
+
+### What is Checked
+
+The command performs a byte-for-byte comparison of:
+- All endpoint type definitions
+- All status code mappings
+- Complete file structure including comments
+
+Even whitespace changes will cause the check to fail.
+
+## Examples
+
+### Check with Up-to-Date Types
+
+```bash
+typed-fetch check
+```
+
+**Output:**
+```
+Up-to-date: generated/typed-fetch.d.ts
+```
+
+**Exit code:** `0`
+
+### Check with Stale Types
+
+```bash
+typed-fetch check
+```
+
+**Output:**
+```
+Generated types are stale: generated/typed-fetch.d.ts. Run "typed-fetch generate".
+```
+
+**Exit code:** `1`
+
+### Check with Custom Config
+
+```bash
+typed-fetch check --config api-config.json
+```
+
+**Output:**
+```
+Up-to-date: types/api-types.d.ts
+```
+
+## CI/CD Integration
+
+### GitHub Actions
+
+```yaml
+name: Type Check
+
+on: [push, pull_request]
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+      - run: npm ci
+      - run: npm run typed-fetch:check
+```
+
+### Package.json Script
+
+```json
+{
+  "scripts": {
+    "typed-fetch:check": "typed-fetch check",
+    "typed-fetch:generate": "typed-fetch generate",
+    "pretest": "typed-fetch check",
+    "prebuild": "typed-fetch check"
+  }
+}
+```
+
+### GitLab CI
+
+```yaml
+typecheck:
+  stage: test
+  script:
+    - npm ci
+    - npm run typed-fetch:check
+```
+
+## Common Scenarios
+
+### Scenario 1: Types Out of Sync
+
+When the registry has been updated but types haven't been regenerated:
+
+```bash
+$ typed-fetch check
+Generated types are stale: generated/typed-fetch.d.ts. Run "typed-fetch generate".
+
+$ typed-fetch generate
+Generated generated/typed-fetch.d.ts
+
+$ typed-fetch check
+Up-to-date: generated/typed-fetch.d.ts
+```
+
+### Scenario 2: Missing Generated File
+
+When the generated file doesn't exist:
+
+```bash
+$ typed-fetch check
+Generated types are stale: generated/typed-fetch.d.ts. Run "typed-fetch generate".
+```
+
+### Scenario 3: Pre-commit Hook
+
+Ensure types are current before committing:
+
+```bash
+#!/bin/sh
+# .git/hooks/pre-commit
+
+typed-fetch check
+if [ $? -ne 0 ]; then
+  echo "Error: Generated types are stale. Run 'typed-fetch generate' and commit the changes."
+  exit 1
+fi
+```
+
+## Workflow Recommendations
+
+### Option 1: Commit Generated Types
+
+**Pros:** Consistent types across team, faster CI
+**Cons:** More merge conflicts
+
+```bash
+# After adding new API calls
+typed-fetch generate
+git add generated/typed-fetch.d.ts
+git commit -m "Update API types"
+
+# In CI: verify types are current
+typed-fetch check
+```
+
+### Option 2: Generate Locally Only
+
+**Pros:** Fewer merge conflicts
+**Cons:** Team must regenerate locally
+
+```bash
+# Add to .gitignore
+echo "generated/" >> .gitignore
+
+# Each developer runs
+typed-fetch generate
+
+# CI generates types before testing
+typed-fetch generate && npm test
+```
+
+<Note>
+  The check command is non-destructive and never modifies any files. It only reads and compares, making it safe for automated workflows.
+</Note>
+
+<Warning>
+  If the check fails in CI, don't automatically commit generated types. Instead, fail the build and require developers to regenerate and commit types manually. This ensures proper review of type changes.
+</Warning>
+
+## Exit Codes
+
+- **0** - Success: Generated types are up-to-date
+- **1** - Failure: Generated types are stale or missing
+
+## Related Commands
+
+- [`typed-fetch generate`](/cli/generate) - Generate types from registry
+- [`typed-fetch clean`](/cli/clean) - Remove generated files
+- [`typed-fetch listen`](/cli/listen) - Start listener with auto-generation

@@ -1,0 +1,182 @@
+---
+title: "checkTypes()"
+description: "Check if generated types are up to date with the registry"
+---
+
+## Overview
+
+The `checkTypes()` function verifies that the generated TypeScript declaration file matches what would be generated from the current registry. This is useful in CI/CD pipelines to ensure types are kept in sync.
+
+## Function Signature
+
+```typescript
+function checkTypes(
+  configOverrides?: Partial<TypedFetchConfig>,
+  options?: { configPath?: string }
+): {
+  ok: boolean;
+  outputPath: string;
+}
+```
+
+## Parameters
+
+<ParamField path="configOverrides" type="Partial<TypedFetchConfig>" default="{}">
+  Optional configuration overrides to merge with the loaded config. Can override any property from `TypedFetchConfig`:
+  - `registryPath`: Path to registry file
+  - `generatedPath`: Output path for generated types
+  - `include`: Paths to include
+  - `exclude`: Paths to exclude
+  - `dynamicSegmentPatterns`: Patterns for dynamic URL segments
+  - `maxDepth`: Maximum depth for shape analysis
+  - `maxArraySample`: Maximum array items to sample
+  - `ignoreFieldNames`: Field names to ignore
+  - `strictPrivacyMode`: Whether to enable strict privacy mode
+  - `observerMode`: Observer mode setting
+  - `browserStorageKey`: Storage key for browser registry
+  - `syncUrl`: URL for syncing observations
+  - `syncTimeoutMs`: Timeout for sync requests
+</ParamField>
+
+<ParamField path="options.configPath" type="string">
+  Optional path to a configuration file. If not provided, will look for `typed-fetch.config.json` in the current directory.
+</ParamField>
+
+## Return Value
+
+<ResponseField name="ok" type="boolean">
+  `true` if the generated file matches the current registry, `false` if it needs to be regenerated or doesn't exist.
+</ResponseField>
+
+<ResponseField name="outputPath" type="string">
+  The absolute path to the generated types file that was checked.
+</ResponseField>
+
+## Usage Example
+
+### Basic Usage
+
+```typescript
+import { checkTypes } from "@phumudzo/typed-fetch/generator";
+
+const result = checkTypes();
+
+if (!result.ok) {
+  console.error(`Types are out of sync: ${result.outputPath}`);
+  console.error("Run 'typed-fetch generate' to update types");
+  process.exit(1);
+}
+
+console.log("Types are up to date!");
+```
+
+### CI/CD Integration
+
+```typescript
+import { checkTypes } from "@phumudzo/typed-fetch/generator";
+
+// In your CI script
+const { ok, outputPath } = checkTypes();
+
+if (!ok) {
+  throw new Error(
+    `Generated types at ${outputPath} are out of sync with registry. ` +
+    "Run 'typed-fetch generate' locally and commit the changes."
+  );
+}
+```
+
+### With Config Overrides
+
+```typescript
+import { checkTypes } from "@phumudzo/typed-fetch/generator";
+
+// Check types with custom paths
+const result = checkTypes({
+  generatedPath: "./types/custom-fetch.d.ts",
+  registryPath: "./.typed-fetch/custom-registry.json",
+});
+
+if (!result.ok) {
+  console.error(`Types at ${result.outputPath} need to be regenerated`);
+}
+```
+
+### Pre-commit Hook
+
+```typescript
+import { checkTypes, generateTypes } from "@phumudzo/typed-fetch/generator";
+
+// Auto-generate if out of sync
+const check = checkTypes();
+
+if (!check.ok) {
+  console.log("Types out of sync, regenerating...");
+  generateTypes();
+  console.log("Types regenerated successfully");
+}
+```
+
+## How It Works
+
+The function:
+
+1. Loads the current configuration
+2. Reads the registry file
+3. Generates the expected TypeScript declaration content in memory
+4. Reads the existing generated file from disk
+5. Compares the two strings exactly
+
+If the strings match, `ok` is `true`. Otherwise, it's `false`.
+
+## Common Use Cases
+
+### 1. CI/CD Type Checking
+
+Ensure developers have committed up-to-date generated types:
+
+```bash
+# In package.json scripts
+"scripts": {
+  "check-types": "typed-fetch check"
+}
+
+# In CI pipeline
+npm run check-types || exit 1
+```
+
+### 2. Pre-push Hook
+
+Prevent pushing code with stale types:
+
+```typescript
+// .git/hooks/pre-push
+import { checkTypes } from "@phumudzo/typed-fetch/generator";
+
+if (!checkTypes().ok) {
+  console.error("Generated types are out of sync!");
+  process.exit(1);
+}
+```
+
+### 3. Development Watcher
+
+Monitor and auto-regenerate during development:
+
+```typescript
+import { checkTypes, generateTypes } from "@phumudzo/typed-fetch/generator";
+import { watch } from "fs";
+
+watch(".typed-fetch/registry.json", () => {
+  if (!checkTypes().ok) {
+    console.log("Registry changed, regenerating types...");
+    generateTypes();
+  }
+});
+```
+
+## See Also
+
+- [generateTypes()](/api/generate-types) - Generate the types
+- [CLI check command](/cli/check) - CLI equivalent
+- [CI/CD Integration](/guides/development-workflow) - Full CI/CD setup guide

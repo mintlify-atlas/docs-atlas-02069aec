@@ -1,0 +1,428 @@
+---
+title: Privacy First
+description: Understanding privacy mode, data capture policies, and strictPrivacyMode configuration
+---
+
+Typed Fetch is designed with privacy as a core principle. The library provides fine-grained control over what data is captured during runtime observation, with strict defaults to protect sensitive information.
+
+## Privacy Principles
+
+### What Is Captured
+
+Typed Fetch captures only the **structural shape** of your API responses:
+
+- **Data types**: string, number, boolean, array, object, null, unknown
+- **Object structure**: field names and their types
+- **Optionality**: whether fields can be undefined
+- **Nullability**: whether fields can be null
+- **Array shapes**: the types of array items (sampled)
+
+### What Is NOT Captured
+
+<Warning>
+Typed Fetch **never** captures actual response data values, including:
+- User information (names, emails, IDs)
+- Authentication tokens or credentials  
+- Business data (prices, quantities, descriptions)
+- Personal identifiable information (PII)
+- Any actual field values
+</Warning>
+
+**Example:**
+
+Given this response:
+```json
+{
+  "id": 12345,
+  "name": "John Doe",
+  "email": "john@example.com"
+}
+```
+
+Typed Fetch captures:
+```json
+{
+  "kind": "object",
+  "fields": {
+    "id": { "shape": { "kind": "number" } },
+    "name": { "shape": { "kind": "string" } },
+    "email": { "shape": { "kind": "string" } }
+  }
+}
+```
+
+No values like `12345`, `"John Doe"`, or `"john@example.com"` are ever stored.
+
+## Strict Privacy Mode
+
+### Configuration
+
+```typescript src/core/config.ts
+const DEFAULT_CONFIG: TypedFetchConfig = {
+  // ...
+  strictPrivacyMode: true,
+  ignoreFieldNames: ["password", "token", "secret", "authorization"],
+  // ...
+};
+```
+
+### What strictPrivacyMode Does
+
+When `strictPrivacyMode` is enabled (the default):
+
+1. **No raw paths stored**: The actual URL paths are not recorded in the registry
+2. **Endpoint keys only**: Only normalized endpoint keys are stored (e.g., `GET /users/:id`)
+3. **No query parameters**: Query strings are never captured
+4. **No request bodies**: Request data is never observed
+
+```typescript src/tFetch.ts
+if (mode === "file" || (mode === "auto" && isNodeWritableRuntime())) {
+  queueRegistryObservation({
+    registryPath: config.registryPath,
+    observation: {
+      endpointKey: observation.endpointKey,
+      status: observation.status,
+      shape: observation.shape,
+      observedAt: new Date(observation.observedAt),
+      rawPath: config.strictPrivacyMode ? undefined : pathname,
+    },
+  });
+}
+```
+
+### Registry with strictPrivacyMode
+
+**With `strictPrivacyMode: true` (default):**
+```json
+{
+  "version": 2,
+  "endpoints": {
+    "GET /users/:id": {
+      "responses": {
+        "200": { "kind": "object", "fields": { ... } }
+      },
+      "meta": {
+        "seenCount": 42,
+        "lastSeenAt": "2026-03-04T20:00:00.000Z"
+      }
+    }
+  }
+}
+```
+
+**With `strictPrivacyMode: false`:**
+```json
+{
+  "version": 2,
+  "endpoints": {
+    "GET /users/:id": {
+      "responses": {
+        "200": { "kind": "object", "fields": { ... } }
+      },
+      "meta": {
+        "seenCount": 42,
+        "lastSeenAt": "2026-03-04T20:00:00.000Z",
+        "observedPaths": ["/users/123", "/users/456"]
+      }
+    }
+  }
+}
+```
+
+<Info>
+Disabling `strictPrivacyMode` adds the `observedPaths` field, which can help detect endpoint key collisions but may expose actual paths used in requests.
+</Info>
+
+## Sensitive Field Filtering
+
+### Ignored Field Names
+
+Certain field names are automatically excluded from shape inference:
+
+```typescript src/core/config.ts
+const DEFAULT_CONFIG: TypedFetchConfig = {
+  // ...
+  ignoreFieldNames: ["password", "token", "secret", "authorization"],
+  // ...
+};
+```
+
+These fields are skipped during shape inference:
+
+```typescript src/core/shape.ts
+export function inferShape(
+  value: unknown,
+  config: Pick<TypedFetchConfig, "maxDepth" | "maxArraySample" | "ignoreFieldNames">,
+  depth = 0
+): ShapeNode {
+  // ...
+  if (isPlainObject(value)) {
+    const fields: Record<string, ObjectField> = {};
+    const entries = Object.entries(value).sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [fieldName, fieldValue] of entries) {
+      if (config.ignoreFieldNames.includes(fieldName.toLowerCase())) {
+        continue; // ← Field is skipped entirely
+      }
+      // ...
+    }
+  }
+}
+```
+
+### Custom Ignored Fields
+
+You can add your own sensitive field names:
+
+```json typed-fetch.config.json
+{
+  "ignoreFieldNames": [
+    "password",
+    "token",
+    "secret",
+    "authorization",
+    "ssn",
+    "creditCard",
+    "apiKey"
+  ]
+}
+```
+
+<Tip>
+Field name matching is case-insensitive: `"password"`, `"Password"`, and `"PASSWORD"` are all filtered.
+</Tip>
+
+## Observation Depth Limits
+
+### Preventing Deep Recursion
+
+To avoid capturing excessive structural detail:
+
+```typescript src/core/config.ts
+const DEFAULT_CONFIG: TypedFetchConfig = {
+  // ...
+  maxDepth: 8,
+  // ...
+};
+```
+
+Shape inference stops at the configured depth:
+
+```typescript src/core/shape.ts
+export function inferShape(
+  value: unknown,
+  config: Pick<TypedFetchConfig, "maxDepth" | "maxArraySample" | "ignoreFieldNames">,
+  depth = 0
+): ShapeNode {
+  if (depth > config.maxDepth) {
+    return { kind: "unknown" }; // ← Stop recursion
+  }
+  // ...
+}
+```
+
+<Note>
+Deeply nested structures beyond `maxDepth` are represented as `unknown` to prevent excessive observation overhead.
+</Note>
+
+## Array Sampling
+
+### Limited Sampling
+
+Arrays are sampled to avoid processing large datasets:
+
+```typescript src/core/config.ts
+const DEFAULT_CONFIG: TypedFetchConfig = {
+  // ...
+  maxArraySample: 32,
+  // ...
+};
+```
+
+Only the first N items are used for shape inference:
+
+```typescript src/core/shape.ts
+if (Array.isArray(value)) {
+  if (value.length === 0) {
+    return { kind: "array", items: { kind: "unknown" } };
+  }
+  
+  const sample = value.slice(0, config.maxArraySample); // ← Limit sample size
+  let itemsShape = inferShape(sample[0], config, depth + 1);
+  for (let index = 1; index < sample.length; index += 1) {
+    itemsShape = mergeShapes(
+      itemsShape,
+      inferShape(sample[index], config, depth + 1)
+    );
+  }
+  return { kind: "array", items: itemsShape };
+}
+```
+
+<Info>
+Sampling large arrays (e.g., 10,000 items) would be wasteful since the first 32 items typically represent the full shape.
+</Info>
+
+## Observer Modes and Privacy
+
+### Available Modes
+
+```typescript src/core/types.ts
+export type TypedFetchConfig = {
+  // ...
+  observerMode: "auto" | "file" | "localStorage" | "none";
+  // ...
+};
+```
+
+| Mode | Storage Location | Privacy Considerations |
+|------|------------------|------------------------|
+| `auto` | Detects runtime | File (Node.js) or localStorage (Browser) |
+| `file` | `.typed-fetch/registry.json` | Stored on disk, can be committed to git |
+| `localStorage` | Browser localStorage | Stored locally in the browser |
+| `none` | No observation | No data captured at all |
+
+### Disabling Observation
+
+Set `observerMode: "none"` to completely disable runtime observation:
+
+```json typed-fetch.config.json
+{
+  "observerMode": "none"
+}
+```
+
+This is useful for:
+- Production environments where types are already generated
+- Environments where observation is not desired
+- Performance-critical paths
+
+```typescript src/tFetch.ts
+const mode = config.observerMode;
+
+if (mode === "none") {
+  // Explicitly disabled.
+} else if (mode === "file" || (mode === "auto" && isNodeWritableRuntime())) {
+  // ...
+}
+```
+
+## Error Handling and Privacy
+
+### Observation Failures Never Block Requests
+
+All observation logic is wrapped in try-catch to ensure privacy mechanisms never interfere with your application:
+
+```typescript src/tFetch.ts
+try {
+  const pathname = parsePathname(input);
+  if (shouldTrackEndpoint(pathname, config.include, config.exclude)) {
+    const observation: ObservationPayload = {
+      endpointKey,
+      status: response.status,
+      shape,
+      observedAt: new Date().toISOString(),
+      source: isNodeRuntime ? "node" : "browser",
+    };
+    // ... observation logic
+  }
+} catch {
+  // Observation failures must never block request handling.
+}
+```
+
+<Warning>
+Even if observation fails (e.g., registry file write error), your API requests continue normally.
+</Warning>
+
+## Data Retention
+
+### Registry Cleanup
+
+You can clear the registry at any time:
+
+```bash
+npx typed-fetch clean --registry
+```
+
+This removes all stored observations:
+
+```typescript src/generator.ts
+export function cleanArtifacts(
+  configOverrides: Partial<TypedFetchConfig> = {},
+  options: { configPath?: string } = {},
+  args: { generated?: boolean; registry?: boolean } = {},
+): void {
+  const config = loadConfig(configOverrides, options);
+  const removeRegistry = args.registry || (!args.generated && !args.registry);
+  
+  if (removeRegistry) {
+    clearRegistry(config.registryPath);
+  }
+}
+```
+
+### Browser Storage Cleanup
+
+In the browser, you can clear localStorage:
+
+```typescript
+localStorage.removeItem('__typed_fetch_registry__');
+```
+
+## Configuration Best Practices
+
+### Development
+
+```json typed-fetch.config.json
+{
+  "observerMode": "auto",
+  "strictPrivacyMode": true,
+  "ignoreFieldNames": [
+    "password",
+    "token",
+    "secret",
+    "authorization",
+    "apiKey",
+    "sessionId"
+  ]
+}
+```
+
+### Production
+
+```json typed-fetch.config.json
+{
+  "observerMode": "none",
+  "strictPrivacyMode": true
+}
+```
+
+<Tip>
+Disable observation in production since types should already be generated during development or CI/CD.
+</Tip>
+
+## Summary
+
+<CardGroup cols={2}>
+  <Card title="Only structure captured" icon="shapes">
+    Types and field names only, never actual values
+  </Card>
+  <Card title="Sensitive fields filtered" icon="filter">
+    Configurable field name exclusions
+  </Card>
+  <Card title="Strict mode by default" icon="shield">
+    No raw paths or query parameters stored
+  </Card>
+  <Card title="Non-blocking observation" icon="bolt">
+    Observation failures never impact requests
+  </Card>
+</CardGroup>
+
+<CardGroup cols={2}>
+  <Card title="How It Works" icon="gears" href="/concepts/how-it-works">
+    Learn about the complete workflow
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/guides/configuration">
+    View all configuration options
+  </Card>
+</CardGroup>

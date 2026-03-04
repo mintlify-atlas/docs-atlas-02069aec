@@ -1,0 +1,281 @@
+---
+title: "Browser Registry Functions"
+description: "Load, save, and clear browser-side registry data"
+---
+
+## Overview
+
+Browser registry functions provide localStorage-based registry management for client-side applications. These functions are used internally by the browser observer but can also be used directly for custom registry management.
+
+## Functions
+
+### loadBrowserRegistry()
+
+Loads a registry from browser localStorage.
+
+```typescript
+function loadBrowserRegistry(storageKey: string): Registry
+```
+
+<ParamField path="storageKey" type="string" required>
+  The localStorage key to read the registry from. Typically configured via `browserStorageKey` in your config (defaults to `"__typed_fetch_registry__"`).
+</ParamField>
+
+**Returns:** A `Registry` object. If localStorage is unavailable, the key doesn't exist, or parsing fails, returns an empty registry.
+
+**Usage:**
+
+```typescript
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+
+const registry = loadBrowserRegistry("__typed_fetch_registry__");
+console.log(`Loaded ${Object.keys(registry.endpoints).length} endpoints`);
+```
+
+### saveBrowserRegistry()
+
+Saves a registry to browser localStorage.
+
+```typescript
+function saveBrowserRegistry(storageKey: string, registry: Registry): void
+```
+
+<ParamField path="storageKey" type="string" required>
+  The localStorage key to save the registry to.
+</ParamField>
+
+<ParamField path="registry" type="Registry" required>
+  The registry object to save. Must conform to the `Registry` type with `version` and `endpoints` properties.
+</ParamField>
+
+**Returns:** `void`. If localStorage is unavailable, the function does nothing.
+
+**Usage:**
+
+```typescript
+import { 
+  saveBrowserRegistry,
+  loadBrowserRegistry 
+} from "@phumudzo/typed-fetch/core/browser-registry";
+
+const registry = loadBrowserRegistry("__typed_fetch_registry__");
+
+// Modify registry
+registry.endpoints["GET /api/custom"] = {
+  responses: {
+    200: { kind: "object", fields: {} },
+  },
+  meta: {
+    seenCount: 1,
+    lastSeenAt: new Date().toISOString(),
+  },
+};
+
+// Save back
+saveBrowserRegistry("__typed_fetch_registry__", registry);
+```
+
+### clearBrowserRegistry()
+
+Removes the registry from browser localStorage.
+
+```typescript
+function clearBrowserRegistry(storageKey: string): void
+```
+
+<ParamField path="storageKey" type="string" required>
+  The localStorage key to remove.
+</ParamField>
+
+**Returns:** `void`. If localStorage is unavailable, the function does nothing.
+
+**Usage:**
+
+```typescript
+import { clearBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+
+// Clear all stored registry data
+clearBrowserRegistry("__typed_fetch_registry__");
+console.log("Registry cleared");
+```
+
+## Registry Type
+
+All functions work with the `Registry` type:
+
+```typescript
+type Registry = {
+  version: number;
+  endpoints: Record<string, EndpointBucket>;
+};
+
+type EndpointBucket = {
+  responses: Record<string, ShapeNode>;
+  meta: {
+    seenCount: number;
+    lastSeenAt: string;
+    observedPaths?: string[];
+  };
+};
+```
+
+## Complete Example
+
+### Custom Registry Management
+
+```typescript
+import {
+  loadBrowserRegistry,
+  saveBrowserRegistry,
+  clearBrowserRegistry,
+} from "@phumudzo/typed-fetch/core/browser-registry";
+
+const STORAGE_KEY = "__my_app_registry__";
+
+// Load existing registry
+let registry = loadBrowserRegistry(STORAGE_KEY);
+console.log("Loaded registry:", registry);
+
+// Add custom endpoint data
+registry.endpoints["GET /api/status"] = {
+  responses: {
+    200: {
+      kind: "object",
+      fields: {
+        status: { shape: { kind: "string" } },
+        timestamp: { shape: { kind: "number" } },
+      },
+    },
+  },
+  meta: {
+    seenCount: 1,
+    lastSeenAt: new Date().toISOString(),
+  },
+};
+
+// Save updated registry
+saveBrowserRegistry(STORAGE_KEY, registry);
+
+// Later, clear if needed
+if (shouldReset) {
+  clearBrowserRegistry(STORAGE_KEY);
+}
+```
+
+### Export Registry for Development
+
+```typescript
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+
+// Export registry as JSON for debugging
+function exportRegistry() {
+  const registry = loadBrowserRegistry("__typed_fetch_registry__");
+  const json = JSON.stringify(registry, null, 2);
+  
+  // Create download link
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "registry.json";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Add to window for console access
+window.exportRegistry = exportRegistry;
+```
+
+### Monitor Registry Size
+
+```typescript
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+
+function getRegistryStats() {
+  const registry = loadBrowserRegistry("__typed_fetch_registry__");
+  const endpointCount = Object.keys(registry.endpoints).length;
+  
+  let totalResponses = 0;
+  for (const endpoint of Object.values(registry.endpoints)) {
+    totalResponses += Object.keys(endpoint.responses).length;
+  }
+  
+  const json = JSON.stringify(registry);
+  const sizeKB = new Blob([json]).size / 1024;
+  
+  return {
+    endpoints: endpointCount,
+    responses: totalResponses,
+    sizeKB: sizeKB.toFixed(2),
+  };
+}
+
+console.log("Registry stats:", getRegistryStats());
+// Output: { endpoints: 15, responses: 32, sizeKB: "8.42" }
+```
+
+### Sync to Server Manually
+
+```typescript
+import { loadBrowserRegistry } from "@phumudzo/typed-fetch/core/browser-registry";
+
+async function syncRegistryToServer() {
+  const registry = loadBrowserRegistry("__typed_fetch_registry__");
+  
+  const response = await fetch("http://127.0.0.1:43111/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "registry",
+      registry,
+    }),
+  });
+  
+  if (!response.ok) {
+    throw new Error(`Sync failed: ${response.statusText}`);
+  }
+  
+  console.log("Registry synced to server");
+}
+
+// Call manually or on page unload
+window.addEventListener("beforeunload", () => {
+  syncRegistryToServer().catch(console.error);
+});
+```
+
+## Browser Environment Detection
+
+All functions check for localStorage availability:
+
+```typescript
+import { hasLocalStorage } from "@phumudzo/typed-fetch/core/browser-registry";
+
+if (!hasLocalStorage()) {
+  console.warn("localStorage not available, registry functions are no-ops");
+}
+```
+
+## Storage Key Configuration
+
+The storage key should match your `typed-fetch.config.json`:
+
+```json
+{
+  "browserStorageKey": "__typed_fetch_registry__"
+}
+```
+
+Use the same key when calling these functions directly:
+
+```typescript
+const STORAGE_KEY = "__typed_fetch_registry__"; // Match config
+
+const registry = loadBrowserRegistry(STORAGE_KEY);
+```
+
+## See Also
+
+- [Configuration](/guides/configuration) - Configure `browserStorageKey` and `observerMode`
+- [Browser Usage](/guides/browser-usage) - Set up browser observation
+- [startListener()](/api/start-listener) - Server-side listener for browser observations

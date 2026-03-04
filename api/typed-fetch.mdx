@@ -1,0 +1,295 @@
+---
+title: 'typedFetch() & tFetch()'
+description: 'Complete API reference for typedFetch() and tFetch() functions'
+---
+
+## Overview
+
+The `typedFetch()` and `tFetch()` functions are the core APIs for making type-safe HTTP requests with automatic response tracking and type generation.
+
+`tFetch()` is a compatibility alias for `typedFetch()` - both functions have identical signatures and behavior.
+
+## Function Signature
+
+```typescript
+function typedFetch<K extends string = string>(
+  input: RequestInfo | URL,
+  init: TypedFetchRequestInit | undefined,
+  options: TypedFetchOptions<K>
+): Promise<TypedFetchResult<K>>
+
+function tFetch<K extends string = string>(
+  input: RequestInfo | URL,
+  init: TypedFetchRequestInit | undefined,
+  options: TypedFetchOptions<K>
+): Promise<TypedFetchResult<K>>
+```
+
+## Parameters
+
+<ParamField path="input" type="RequestInfo | URL" required>
+  The URL or Request object to fetch. Can be:
+  - A string URL (absolute or relative)
+  - A URL object
+  - A Request object
+</ParamField>
+
+<ParamField path="init" type="TypedFetchRequestInit | undefined">
+  Standard fetch options (method, headers, body, etc.). Same as the native `RequestInit` type.
+  
+  Common properties:
+  - `method`: HTTP method (GET, POST, PUT, DELETE, etc.)
+  - `headers`: Request headers
+  - `body`: Request body (string, FormData, etc.)
+  - `signal`: AbortSignal for request cancellation
+</ParamField>
+
+<ParamField path="options" type="TypedFetchOptions<K>" required>
+  Typed Fetch specific options.
+  
+  <Expandable title="TypedFetchOptions properties">
+    <ParamField path="endpointKey" type="K extends string" required>
+      Unique identifier for this endpoint. Used for type generation and response tracking.
+      
+      Example: `"GET /api/users/:id"` or `"POST /api/orders"`
+      
+      **Required**: This field is mandatory. If not provided, an error will be thrown with a suggested key.
+    </ParamField>
+    
+    <ParamField path="config" type="Partial<TypedFetchConfig>">
+      Override default configuration for this request. See [TypedFetchConfig](/api/types#typedfetchconfig) for available options.
+    </ParamField>
+    
+    <ParamField path="configPath" type="string">
+      Path to a custom configuration file. Defaults to `typed-fetch.config.json` in the project root.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+## Returns
+
+<ResponseField name="Promise<TypedFetchResult<K>>" type="Promise">
+  Returns a Promise that resolves to a [TypedFetchResult](/api/result-object) object containing:
+  - `endpoint`: The endpoint key used for this request
+  - `status`: HTTP status code
+  - `ok`: Boolean indicating if the status is successful (200-226)
+  - `data`: Parsed response data (if JSON) or `unknown`
+  - `response`: Original Response object
+</ResponseField>
+
+## Basic Usage
+
+### Simple GET Request
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  undefined,
+  { endpointKey: 'GET /users/:id' }
+);
+
+if (result.ok) {
+  console.log('User data:', result.data);
+} else {
+  console.error('Request failed:', result.status);
+}
+```
+
+### POST Request with Body
+
+```typescript
+import { tFetch } from 'typed-fetch';
+
+const result = await tFetch(
+  'https://api.example.com/orders',
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      productId: 'abc123',
+      quantity: 2,
+    }),
+  },
+  { endpointKey: 'POST /orders' }
+);
+
+if (result.ok) {
+  console.log('Order created:', result.data);
+}
+```
+
+### With Custom Configuration
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const result = await typedFetch(
+  '/api/users',
+  undefined,
+  {
+    endpointKey: 'GET /users',
+    config: {
+      observerMode: 'none', // Disable observation for this request
+      maxDepth: 10,         // Custom shape inference depth
+    },
+  }
+);
+```
+
+## Advanced Usage
+
+### Type-Safe Responses (After Generation)
+
+Once types are generated, TypeScript will automatically infer the correct response type:
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+// After running `npx typed-fetch generate`
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  undefined,
+  { endpointKey: 'GET /users/:id' }
+);
+
+// TypeScript now knows the exact shape based on observed responses
+if (result.status === 200) {
+  // result.data is typed as the 200 response shape
+  console.log(result.data.name); // ✓ Type-safe
+} else if (result.status === 404) {
+  // result.data is typed as the 404 response shape
+  console.log(result.data.error); // ✓ Type-safe
+}
+```
+
+### Request Cancellation
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+const controller = new AbortController();
+
+const resultPromise = typedFetch(
+  'https://api.example.com/slow-endpoint',
+  { signal: controller.signal },
+  { endpointKey: 'GET /slow-endpoint' }
+);
+
+// Cancel after 5 seconds
+setTimeout(() => controller.abort(), 5000);
+
+try {
+  const result = await resultPromise;
+} catch (error) {
+  if (error.name === 'AbortError') {
+    console.log('Request was cancelled');
+  }
+}
+```
+
+### Custom Endpoint Keys
+
+```typescript
+import { typedFetch } from 'typed-fetch';
+
+// Using method prefix
+await typedFetch(url, { method: 'GET' }, { endpointKey: 'GET /users' });
+
+// Using dynamic segments with colons
+await typedFetch(
+  'https://api.example.com/users/123/posts/456',
+  undefined,
+  { endpointKey: 'GET /users/:userId/posts/:postId' }
+);
+
+// Using descriptive names
+await typedFetch(url, undefined, { endpointKey: 'listUsers' });
+await typedFetch(url, undefined, { endpointKey: 'getUserById' });
+```
+
+## Behavior
+
+### Automatic Response Tracking
+
+By default, `typedFetch()` automatically:
+1. Captures response shapes from JSON responses
+2. Records status codes and their corresponding data structures
+3. Stores observations in the registry (file or localStorage)
+4. Syncs with remote endpoints if `syncUrl` is configured
+
+### JSON Detection
+
+Responses are parsed as JSON only if:
+- The `Content-Type` header includes `application/json`
+- The response body is valid JSON
+
+Non-JSON responses are recorded with `{ kind: "unknown" }` shape.
+
+### Success Status Codes
+
+The `ok` property is `true` for these HTTP status codes:
+- 200-208 (OK, Created, Accepted, etc.)
+- 226 (IM Used)
+
+All other status codes result in `ok: false`.
+
+### Error Handling
+
+Observation failures never block the request:
+```typescript
+try {
+  // If observation/tracking fails, it's caught internally
+  // Your request still completes successfully
+} catch {
+  // Observation failures are silently ignored
+}
+```
+
+Network errors or invalid requests throw as normal:
+```typescript
+try {
+  const result = await typedFetch(url, init, options);
+} catch (error) {
+  // Handle network errors, invalid URLs, etc.
+  console.error('Fetch failed:', error);
+}
+```
+
+### Missing Endpoint Key
+
+If `endpointKey` is not provided, an error is thrown:
+
+```typescript
+// ❌ This will throw
+const result = await typedFetch(url, init, {});
+// Error: typedFetch requires an explicit endpointKey. Suggested key: "GET /api/users/:id"
+```
+
+## Runtime Requirements
+
+- **Node.js**: Requires native fetch support (Node 18+) or a fetch polyfill
+- **Browser**: Works in all modern browsers with native fetch support
+- **Edge/Deno**: Fully compatible with native fetch
+
+## Observer Modes
+
+The function automatically selects the appropriate observation mode based on the runtime:
+
+| Mode | Runtime | Storage |
+|------|---------|----------|
+| `file` | Node.js | File system (`.typed-fetch/registry.json`) |
+| `localStorage` | Browser | Browser localStorage |
+| `auto` | Any | Automatically selects file or localStorage |
+| `none` | Any | Disables observation |
+
+Override the mode using the `config.observerMode` option.
+
+## See Also
+
+- [TypedFetchResult](/api/result-object) - Return value structure
+- [TypedFetchConfig](/api/types#typedfetchconfig) - Configuration options
+- [Type Generation](/concepts/type-generation) - Generate TypeScript types from observations

@@ -1,0 +1,534 @@
+---
+title: "Browser Usage"
+description: "Using typedFetch in browser environments with localStorage mode and sync setup"
+---
+
+## Overview
+
+Typed Fetch works seamlessly in browser environments by storing observations in `localStorage` and optionally syncing them to a development listener server.
+
+<Note>
+Browser mode requires no special setup - just import and use `typedFetch`. Observations are automatically stored in localStorage.
+</Note>
+
+## Basic Browser Usage
+
+Import and use `typedFetch` exactly as you would in Node.js:
+
+```tsx React Example
+import { typedFetch } from "@phumudzo/typed-fetch";
+import { useState, useEffect } from "react";
+
+export function TodoList() {
+  const [todos, setTodos] = useState([]);
+
+  useEffect(() => {
+    async function loadTodos() {
+      const result = await typedFetch(
+        "https://jsonplaceholder.typicode.com/todos",
+        { method: "GET" },
+        { endpointKey: "GET /todos" }
+      );
+
+      if (result.status === 200) {
+        setTodos(result.data);
+      }
+    }
+    loadTodos();
+  }, []);
+
+  return (
+    <ul>
+      {todos.map((todo) => (
+        <li key={todo.id}>{todo.title}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+## How Browser Storage Works
+
+### Automatic localStorage
+
+When running in a browser, `typedFetch` automatically:
+
+1. Detects browser environment
+2. Stores response shapes in `localStorage`
+3. Merges new observations with existing data
+
+```ts Browser Detection
+// typedFetch automatically detects:
+const isBrowser = typeof window !== "undefined" && typeof localStorage !== "undefined";
+
+if (isBrowser) {
+  // Use localStorage for observation storage
+} else {
+  // Use file system in Node.js
+}
+```
+
+### Storage Key
+
+By default, observations are stored under the key `__typed_fetch_registry__`:
+
+```ts localStorage Structure
+localStorage.getItem("__typed_fetch_registry__");
+// {
+//   "version": 1,
+//   "endpoints": {
+//     "GET /todos": {
+//       "responses": { "200": { ... } },
+//       "meta": { ... }
+//     }
+//   }
+// }
+```
+
+### Custom Storage Key
+
+Change the storage key in your config:
+
+```json typed-fetch.config.json
+{
+  "browserStorageKey": "myapp_api_registry"
+}
+```
+
+<Tip>
+Use unique keys if you run multiple apps on the same domain to avoid conflicts.
+</Tip>
+
+## Observer Mode Configuration
+
+### Auto Mode (Default)
+
+With `observerMode: "auto"` (default), typed-fetch chooses the appropriate storage:
+
+```json typed-fetch.config.json
+{
+  "observerMode": "auto"
+}
+```
+
+- **Node.js**: File system (`.typed-fetch/registry.json`)
+- **Browser**: localStorage
+
+### Explicit localStorage Mode
+
+Force localStorage mode regardless of environment:
+
+```json
+{
+  "observerMode": "localStorage"
+}
+```
+
+### Disable Browser Observation
+
+Disable observation in production builds:
+
+```json Production Config
+{
+  "observerMode": "none"
+}
+```
+
+<Warning>
+Set `observerMode: "none"` in production to disable observation while keeping type-safe request handling.
+</Warning>
+
+## Syncing to Listener Server
+
+For development workflows, sync browser observations to a listener server that auto-generates types.
+
+### Setup Steps
+
+<Steps>
+  <Step title="Start listener server">
+    In one terminal:
+    
+    ```bash
+    typed-fetch listen
+    ```
+    
+    Output:
+    ```
+    Sync URL  http://127.0.0.1:43111/sync
+    Typegen   Auto-generate on sync
+    ```
+  </Step>
+
+  <Step title="Configure sync URL">
+    Add to your `typed-fetch.config.json`:
+    
+    ```json
+    {
+      "syncUrl": "http://127.0.0.1:43111/sync",
+      "syncTimeoutMs": 1500
+    }
+    ```
+  </Step>
+
+  <Step title="Run your app">
+    Start your development server:
+    
+    ```bash
+    npm run dev
+    ```
+  </Step>
+
+  <Step title="Use the app">
+    Make API calls in your browser. Observations automatically sync to the listener and types regenerate.
+  </Step>
+</Steps>
+
+### How Sync Works
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant typedFetch
+    participant localStorage
+    participant Listener
+    participant Registry
+
+    Browser->>typedFetch: API request
+    typedFetch->>localStorage: Save observation
+    typedFetch->>Listener: POST /sync (async)
+    Listener->>Registry: Merge into registry.json
+    Listener->>Listener: Auto-generate types
+```
+
+<Note>
+- Sync requests are **asynchronous** and never block your API calls
+- Sync failures are **silently ignored**
+- Types regenerate automatically after each sync (debounced by 200ms)
+</Note>
+
+### Sync Configuration
+
+```json typed-fetch.config.json
+{
+  "syncUrl": "http://127.0.0.1:43111/sync",
+  "syncTimeoutMs": 1500
+}
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `syncUrl` | `string` | `undefined` | Listener server URL |
+| `syncTimeoutMs` | `number` | `1500` | Request timeout in milliseconds |
+
+## Mixed Client/Server Apps
+
+For full-stack applications (Next.js, Remix, etc.) with both server and client requests:
+
+### Configuration
+
+```json typed-fetch.config.json
+{
+  "observerMode": "auto",
+  "syncUrl": "http://127.0.0.1:43111/sync"
+}
+```
+
+### Workflow
+
+1. **Server-side requests** → Write to `.typed-fetch/registry.json`
+2. **Browser requests** → Sync to listener
+3. **Listener** → Merges both sources
+4. **Auto-generation** → Types update from merged data
+
+```tsx Next.js Example
+// app/api/todos/route.ts (server)
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+export async function GET() {
+  const result = await typedFetch(
+    "https://api.example.com/todos",
+    { method: "GET" },
+    { endpointKey: "GET /todos" }
+  );
+  // Writes to .typed-fetch/registry.json
+  return Response.json(result.data);
+}
+
+// app/components/TodoList.tsx (client)
+"use client";
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+export function TodoList() {
+  const result = await typedFetch(
+    "/api/todos",
+    { method: "GET" },
+    { endpointKey: "GET /api/todos" }
+  );
+  // Syncs to listener from browser
+  // ...
+}
+```
+
+<Tip>
+This setup captures **all** API traffic (server + client) and generates comprehensive types.
+</Tip>
+
+## Inspecting Browser Registry
+
+View the captured registry in your browser's DevTools:
+
+<Steps>
+  <Step title="Open DevTools">
+    Press `F12` or right-click → Inspect
+  </Step>
+
+  <Step title="Navigate to Application/Storage">
+    Find the "Application" or "Storage" tab
+  </Step>
+
+  <Step title="Expand Local Storage">
+    Select your domain under "Local Storage"
+  </Step>
+
+  <Step title="Find the key">
+    Look for `__typed_fetch_registry__` (or your custom key)
+  </Step>
+</Steps>
+
+```json Example Registry
+{
+  "version": 1,
+  "endpoints": {
+    "GET /todos": {
+      "responses": {
+        "200": {
+          "kind": "array",
+          "items": {
+            "kind": "object",
+            "fields": {
+              "id": { "shape": { "kind": "number" } },
+              "title": { "shape": { "kind": "string" } },
+              "completed": { "shape": { "kind": "boolean" } }
+            }
+          }
+        }
+      },
+      "meta": {
+        "seenCount": 5,
+        "lastSeenAt": "2026-03-04T10:30:00.000Z"
+      }
+    }
+  }
+}
+```
+
+## Clearing Browser Registry
+
+Clear the registry to start fresh:
+
+### Via DevTools
+
+1. Open DevTools → Application/Storage
+2. Select Local Storage → your domain
+3. Right-click `__typed_fetch_registry__` → Delete
+
+### Programmatically
+
+```ts
+localStorage.removeItem("__typed_fetch_registry__");
+```
+
+### Via Config
+
+```ts Runtime Config
+import { typedFetch } from "@phumudzo/typed-fetch";
+import { clearBrowserRegistry } from "@phumudzo/typed-fetch/browser-registry";
+
+// Clear registry
+clearBrowserRegistry("__typed_fetch_registry__");
+
+// Make requests to rebuild
+const result = await typedFetch(url, init, { endpointKey: "GET /todos" });
+```
+
+## CORS Considerations
+
+### Listener CORS Policy
+
+The listener server only accepts requests from **localhost origins**:
+
+```ts Allowed Origins
+http://localhost:3000
+http://localhost:5173
+http://127.0.0.1:8080
+```
+
+<Warning>
+The listener will reject requests from non-local origins for security.
+</Warning>
+
+### Production Setup
+
+In production, disable sync:
+
+```json Production Config
+{
+  "observerMode": "none"
+  // No syncUrl in production
+}
+```
+
+## Framework-Specific Examples
+
+### React
+
+```tsx
+import { typedFetch } from "@phumudzo/typed-fetch";
+import { useEffect, useState } from "react";
+
+function useTodos() {
+  const [todos, setTodos] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    typedFetch(
+      "https://api.example.com/todos",
+      { method: "GET" },
+      { endpointKey: "GET /todos" }
+    ).then((result) => {
+      if (result.status === 200) {
+        setTodos(result.data);
+      }
+      setLoading(false);
+    });
+  }, []);
+
+  return { todos, loading };
+}
+```
+
+### Vue
+
+```vue
+<script setup>
+import { ref, onMounted } from "vue";
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+const todos = ref([]);
+
+onMounted(async () => {
+  const result = await typedFetch(
+    "https://api.example.com/todos",
+    { method: "GET" },
+    { endpointKey: "GET /todos" }
+  );
+
+  if (result.status === 200) {
+    todos.value = result.data;
+  }
+});
+</script>
+```
+
+### Svelte
+
+```svelte
+<script>
+import { onMount } from "svelte";
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+let todos = [];
+
+onMount(async () => {
+  const result = await typedFetch(
+    "https://api.example.com/todos",
+    { method: "GET" },
+    { endpointKey: "GET /todos" }
+  );
+
+  if (result.status === 200) {
+    todos = result.data;
+  }
+});
+</script>
+
+{#each todos as todo}
+  <div>{todo.title}</div>
+{/each}
+```
+
+## Best Practices
+
+<Tip>
+**Development**: Enable sync for auto-generation
+
+```json
+{
+  "observerMode": "auto",
+  "syncUrl": "http://127.0.0.1:43111/sync"
+}
+```
+</Tip>
+
+<Tip>
+**Production**: Disable observation
+
+```json
+{
+  "observerMode": "none"
+}
+```
+</Tip>
+
+<Tip>
+**Commit generated types**: Always commit `generated/typed-fetch.d.ts` so production builds have types without observation.
+</Tip>
+
+## Troubleshooting
+
+### Types Not Updating
+
+1. Check listener is running: `http://127.0.0.1:43111/health`
+2. Verify `syncUrl` in config
+3. Check browser console for sync errors
+4. Inspect localStorage to confirm observations are captured
+
+### localStorage Quota Exceeded
+
+If you hit localStorage limits (usually 5-10MB):
+
+```ts
+// Clear registry and regenerate
+localStorage.removeItem("__typed_fetch_registry__");
+```
+
+### CORS Errors
+
+Ensure your app runs on localhost:
+
+```bash
+# Good
+http://localhost:3000
+
+# Bad (won't sync)
+http://192.168.1.5:3000
+```
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Development Workflow" icon="code" href="/guides/development-workflow">
+    Optimize your workflow with the listener
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Explore all configuration options
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-commands">
+    Learn about the listen command
+  </Card>
+  <Card title="VS Code Extension" icon="window" href="/guides/vscode-extension">
+    Install the VS Code extension
+  </Card>
+</CardGroup>

@@ -1,0 +1,599 @@
+---
+title: "Development Workflow"
+description: "Recommended workflow using listener server, auto-generation, and committing types"
+---
+
+## Overview
+
+The optimal development workflow for Typed Fetch uses the listener server to automatically capture API traffic and regenerate types in real-time as you develop.
+
+## Quick Start Workflow
+
+<Steps>
+  <Step title="Initialize project">
+    ```bash
+    npm install @phumudzo/typed-fetch
+    npx typed-fetch init
+    ```
+  </Step>
+
+  <Step title="Start listener">
+    In a dedicated terminal:
+    
+    ```bash
+    npx typed-fetch listen
+    ```
+    
+    Leave this running during development.
+  </Step>
+
+  <Step title="Configure sync">
+    Add to `typed-fetch.config.json`:
+    
+    ```json
+    {
+      "syncUrl": "http://127.0.0.1:43111/sync"
+    }
+    ```
+  </Step>
+
+  <Step title="Develop">
+    Start your dev server and write code:
+    
+    ```bash
+    npm run dev
+    ```
+    
+    Types auto-update as you make API calls!
+  </Step>
+
+  <Step title="Commit types">
+    ```bash
+    git add generated/typed-fetch.d.ts
+    git commit -m "Update API types"
+    ```
+  </Step>
+</Steps>
+
+## Development Setup
+
+### Terminal Layout
+
+Run these commands in separate terminals:
+
+```bash Terminal 1: Listener
+typed-fetch listen
+```
+
+```bash Terminal 2: Dev Server
+npm run dev
+```
+
+```bash Terminal 3: Your Shell
+# Available for git, npm commands, etc.
+```
+
+### Listener Banner
+
+When the listener starts, you'll see:
+
+```
+ _                         _    __       _       _     
+| |_ _   _ _ __   ___  __| |  / _| __ _| |_ ___| |__  
+| __| | | | '_ \ / _ \/ _` | | |_ / _` | __/ __| '_ \ 
+| |_| |_| | |_) |  __/ (_| | |  _| (_| | || (__| | | |
+ \__|\__, | .__/ \___|\__,_| |_|  \__,_|\__\___|_| |_|
+     |___/|_|                                          
+
+╭─────────────────────────────────────────────────────╮
+│                                                     │
+│   Mode      Listener                                │
+│   Sync URL  http://127.0.0.1:43111/sync            │
+│   Scope     Localhost-only                          │
+│   Typegen   Auto-generate on sync                   │
+│   Health    http://127.0.0.1:43111/health          │
+│                                                     │
+│   Press Ctrl+C to stop listener.                    │
+│                                                     │
+╰─────────────────────────────────────────────────────╯
+```
+
+<Tip>
+The health endpoint at `http://127.0.0.1:43111/health` is useful for checking if the listener is running.
+</Tip>
+
+## How Auto-Generation Works
+
+### Observation Flow
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant typedFetch
+    participant Listener
+    participant Registry
+    participant Generator
+    participant TypeFile
+
+    App->>typedFetch: API request
+    typedFetch->>Listener: POST /sync (observation)
+    Listener->>Registry: Merge shape into registry.json
+    Listener->>Listener: Debounce 200ms
+    Listener->>Generator: typed-fetch generate
+    Generator->>TypeFile: Write typed-fetch.d.ts
+```
+
+### Key Points
+
+- **Automatic**: No manual `generate` commands needed
+- **Debounced**: Types regenerate 200ms after the last observation
+- **Non-blocking**: Sync happens asynchronously, never blocks requests
+- **Merged**: Browser and Node.js observations combine into one registry
+
+## Writing API Client Code
+
+### Pattern: API Client Module
+
+Create a dedicated module for API calls:
+
+```ts lib/api.ts
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+export async function getTodos() {
+  const result = await typedFetch(
+    "https://api.example.com/todos",
+    { method: "GET" },
+    { endpointKey: "GET /todos" }
+  );
+
+  if (result.status === 200) {
+    return result.data;
+  }
+
+  throw new Error(`Failed to fetch todos: ${result.status}`);
+}
+
+export async function createTodo(title: string) {
+  const result = await typedFetch(
+    "https://api.example.com/todos",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, completed: false }),
+    },
+    { endpointKey: "POST /todos" }
+  );
+
+  if (result.status === 201) {
+    return result.data;
+  }
+
+  throw new Error(`Failed to create todo: ${result.status}`);
+}
+```
+
+### Pattern: Use in Components
+
+```tsx components/TodoList.tsx
+import { useEffect, useState } from "react";
+import { getTodos } from "../lib/api";
+
+export function TodoList() {
+  const [todos, setTodos] = useState([]);
+
+  useEffect(() => {
+    getTodos().then(setTodos);
+  }, []);
+
+  return (
+    <ul>
+      {todos.map((todo) => (
+        <li key={todo.id}>{todo.title}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+### Development Cycle
+
+<Steps>
+  <Step title="Write typedFetch call">
+    Add new API call to your client module:
+    
+    ```ts
+    export async function getUser(id: number) {
+      const result = await typedFetch(
+        `https://api.example.com/users/${id}`,
+        { method: "GET" },
+        { endpointKey: "GET /users/:id" }
+      );
+      
+      if (result.status === 200) {
+        return result.data;
+      }
+      
+      throw new Error(`User not found: ${id}`);
+    }
+    ```
+  </Step>
+
+  <Step title="Use in app">
+    Call the function in your UI:
+    
+    ```tsx
+    const user = await getUser(123);
+    ```
+  </Step>
+
+  <Step title="Types auto-update">
+    The listener captures the response and regenerates `generated/typed-fetch.d.ts`.
+  </Step>
+
+  <Step title="TypeScript infers types">
+    Your editor now shows proper types for `user`.
+  </Step>
+</Steps>
+
+## Committing Generated Types
+
+<Warning>
+Always commit `generated/typed-fetch.d.ts` to version control. This ensures your team and production builds have types without running the app.
+</Warning>
+
+### Why Commit Types?
+
+1. **Team collaboration**: Teammates get types without running the app
+2. **CI/CD**: Production builds have types without observation
+3. **Type safety**: Catch breaking API changes in code review
+4. **History**: Track API evolution over time
+
+### Git Workflow
+
+```bash
+# After developing and testing
+git add generated/typed-fetch.d.ts
+git commit -m "Add user profile endpoint types"
+git push
+```
+
+### What NOT to Commit
+
+Add to `.gitignore` (done automatically by `typed-fetch init`):
+
+```gitignore .gitignore
+# typed-fetch registry (local observations only)
+.typed-fetch/
+```
+
+<Note>
+The registry (`.typed-fetch/registry.json`) is local-only. Only commit the generated types.
+</Note>
+
+## Team Workflow
+
+### Developer A: Adds New Endpoint
+
+```bash
+# Terminal 1
+typed-fetch listen
+
+# Terminal 2
+npm run dev
+
+# Make requests to new endpoint
+# Types auto-update
+
+git add generated/typed-fetch.d.ts
+git commit -m "Add POST /comments endpoint"
+git push
+```
+
+### Developer B: Pulls Changes
+
+```bash
+git pull
+
+# Start coding immediately - types are already there!
+const result = await typedFetch(
+  url,
+  { method: "POST" },
+  { endpointKey: "POST /comments" }
+);
+
+// TypeScript knows the shape of result.data
+```
+
+<Tip>
+Developer B gets full type inference without running the app or listener.
+</Tip>
+
+## Handling API Changes
+
+### Breaking Changes
+
+When the API changes shape:
+
+<Steps>
+  <Step title="Clear old types">
+    ```bash
+    npx typed-fetch clean --registry
+    ```
+  </Step>
+
+  <Step title="Recapture responses">
+    Run your app to capture new shapes:
+    
+    ```bash
+    npm run dev
+    # Or run tests
+    npm test
+    ```
+  </Step>
+
+  <Step title="Verify types">
+    Check `generated/typed-fetch.d.ts` for new structure.
+  </Step>
+
+  <Step title="Fix type errors">
+    Update code to match new API shape.
+  </Step>
+
+  <Step title="Commit">
+    ```bash
+    git add generated/typed-fetch.d.ts
+    git commit -m "Update API types for new user schema"
+    ```
+  </Step>
+</Steps>
+
+### Adding New Status Codes
+
+When you need to handle new status codes:
+
+```ts Before
+const result = await typedFetch(
+  url,
+  { method: "GET" },
+  { endpointKey: "GET /users/:id" }
+);
+
+if (result.status === 200) {
+  return result.data;
+}
+```
+
+```ts After (handle 404)
+const result = await typedFetch(
+  url,
+  { method: "GET" },
+  { endpointKey: "GET /users/:id" }
+);
+
+if (result.status === 200) {
+  return result.data;
+} else if (result.status === 404) {
+  // Trigger a 404 response in your app
+  // Types auto-capture on first 404
+  throw new Error("User not found");
+}
+```
+
+The first time your app encounters a 404, the shape is captured and types regenerate.
+
+## Testing Workflow
+
+### Integration Tests
+
+```ts tests/api.test.ts
+import { describe, it, expect } from "vitest";
+import { getTodos, createTodo } from "../lib/api";
+
+describe("API", () => {
+  it("fetches todos", async () => {
+    const todos = await getTodos();
+    expect(Array.isArray(todos)).toBe(true);
+  });
+
+  it("creates todo", async () => {
+    const todo = await createTodo("Test todo");
+    expect(todo).toHaveProperty("id");
+    expect(todo).toHaveProperty("title");
+  });
+});
+```
+
+### Test-Driven Type Generation
+
+<Steps>
+  <Step title="Write test">
+    Create test that calls your API:
+    
+    ```ts
+    it("gets user profile", async () => {
+      const profile = await getUserProfile(123);
+      expect(profile.email).toBeDefined();
+    });
+    ```
+  </Step>
+
+  <Step title="Run test">
+    ```bash
+    npm test
+    ```
+    
+    Captures response shape.
+  </Step>
+
+  <Step title="Generate types">
+    ```bash
+    npx typed-fetch generate
+    ```
+  </Step>
+
+  <Step title="Use types in code">
+    Now your app code has proper types for the profile.
+  </Step>
+</Steps>
+
+<Tip>
+Run tests during development to capture edge cases and error responses.
+</Tip>
+
+## Monorepo Workflow
+
+For monorepos with multiple packages:
+
+### Setup
+
+```bash Project Structure
+monorepo/
+├── packages/
+│   ├── api/
+│   │   ├── typed-fetch.config.json
+│   │   └── generated/
+│   └── web/
+│       ├── typed-fetch.config.json
+│       └── generated/
+└── package.json
+```
+
+### Run Multiple Listeners
+
+```bash Terminal 1: API Package Listener
+typed-fetch listen --port 43111 --config packages/api/typed-fetch.config.json
+```
+
+```bash Terminal 2: Web Package Listener
+typed-fetch listen --port 43112 --config packages/web/typed-fetch.config.json
+```
+
+### Configure Each Package
+
+```json packages/api/typed-fetch.config.json
+{
+  "syncUrl": "http://127.0.0.1:43111/sync",
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts"
+}
+```
+
+```json packages/web/typed-fetch.config.json
+{
+  "syncUrl": "http://127.0.0.1:43112/sync",
+  "registryPath": ".typed-fetch/registry.json",
+  "generatedPath": "generated/typed-fetch.d.ts"
+}
+```
+
+## Production Deployment
+
+### Disable Observation
+
+Create a production config:
+
+```json typed-fetch.config.prod.json
+{
+  "observerMode": "none"
+}
+```
+
+Or set environment-based config loading:
+
+```ts Runtime Config
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+const result = await typedFetch(
+  url,
+  init,
+  {
+    endpointKey: "GET /users/:id",
+    config: {
+      observerMode: process.env.NODE_ENV === "production" ? "none" : "auto",
+    },
+  }
+);
+```
+
+<Warning>
+Always disable observation in production to avoid unnecessary localStorage writes and sync attempts.
+</Warning>
+
+### Build Process
+
+```json package.json
+{
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  }
+}
+```
+
+The build uses committed types from `generated/typed-fetch.d.ts`.
+
+## CI/CD Integration
+
+### GitHub Actions
+
+```yaml .github/workflows/ci.yml
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: 18
+      - run: npm install
+      - name: Check types are up-to-date
+        run: npx typed-fetch check
+      - run: npm run typecheck
+      - run: npm test
+```
+
+<Tip>
+The `check` command ensures developers committed updated types before pushing.
+</Tip>
+
+## Best Practices
+
+### DO
+
+- ✅ Run listener during development
+- ✅ Commit generated types to git
+- ✅ Use stable endpointKeys (e.g., `"GET /users/:id"`)
+- ✅ Test error responses (404, 500, etc.)
+- ✅ Disable observation in production
+
+### DON'T
+
+- ❌ Commit `.typed-fetch/registry.json`
+- ❌ Use dynamic endpointKeys (e.g., `"GET /users/${id}"`)
+- ❌ Run listener in production
+- ❌ Skip committing generated types
+- ❌ Ignore type errors after API changes
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="VS Code Extension" icon="window" href="/guides/vscode-extension">
+    Use the VS Code extension for in-editor workflows
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-commands">
+    Master all CLI commands
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Fine-tune your configuration
+  </Card>
+  <Card title="Browser Usage" icon="browser" href="/guides/browser-usage">
+    Learn about browser-specific features
+  </Card>
+</CardGroup>

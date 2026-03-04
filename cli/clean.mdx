@@ -1,0 +1,294 @@
+---
+title: typed-fetch clean
+description: Remove generated files and/or registry data
+---
+
+## Overview
+
+The `typed-fetch clean` command removes generated artifacts and registry data. Use this to reset your type generation state or clean up before rebuilding.
+
+## Usage
+
+```bash
+typed-fetch clean [options]
+```
+
+## Options
+
+### `--config <path>`
+
+Specify a custom path to the configuration file.
+
+- **Type:** `string`
+- **Default:** `typed-fetch.config.json`
+
+```bash
+typed-fetch clean --config custom-config.json
+```
+
+### `--generated`
+
+Remove only the generated TypeScript declaration file.
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+```bash
+typed-fetch clean --generated
+```
+
+### `--registry`
+
+Remove only the registry data.
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+```bash
+typed-fetch clean --registry
+```
+
+## Behavior
+
+### Default Behavior
+
+When no flags are specified, both generated files and registry are removed:
+
+```bash
+typed-fetch clean
+# Removes both generated/typed-fetch.d.ts and .typed-fetch/registry.json
+```
+
+### Selective Cleaning
+
+You can clean specific artifacts using the flags:
+
+```bash
+# Remove only generated types
+typed-fetch clean --generated
+
+# Remove only registry
+typed-fetch clean --registry
+
+# Remove both (explicit)
+typed-fetch clean --generated --registry
+```
+
+### What Gets Removed
+
+#### Generated File (`--generated`)
+- **Default location:** `generated/typed-fetch.d.ts`
+- **Configurable via:** `generatedPath` in config
+- The TypeScript declaration file with typed API responses
+
+#### Registry (`--registry`)
+- **Default location:** `.typed-fetch/registry.json`
+- **Configurable via:** `registryPath` in config
+- All observed API response shapes and metadata
+
+<Warning>
+  Cleaning the registry removes all observed API response data. You'll need to re-observe API calls to regenerate types. Make sure this is intentional before proceeding.
+</Warning>
+
+## Examples
+
+### Clean Everything
+
+```bash
+typed-fetch clean
+```
+
+**Output:**
+```
+Clean complete.
+```
+
+This removes both:
+- `generated/typed-fetch.d.ts`
+- `.typed-fetch/registry.json`
+
+### Clean Only Generated Types
+
+```bash
+typed-fetch clean --generated
+```
+
+**Output:**
+```
+Clean complete.
+```
+
+Registry data is preserved. You can regenerate types immediately:
+
+```bash
+typed-fetch generate
+```
+
+### Clean Only Registry
+
+```bash
+typed-fetch clean --registry
+```
+
+**Output:**
+```
+Clean complete.
+```
+
+Generated types remain. New observations will start from a fresh registry.
+
+### Clean with Custom Config
+
+```bash
+typed-fetch clean --config api-config.json
+```
+
+**Output:**
+```
+Clean complete.
+```
+
+## Common Workflows
+
+### Reset Type Generation
+
+Start fresh with type observation:
+
+```bash
+typed-fetch clean
+typed-fetch listen
+# Make API requests in your app
+typed-fetch generate
+```
+
+### Remove Stale Generated File
+
+Keep observations but remove generated types:
+
+```bash
+typed-fetch clean --generated
+typed-fetch generate
+```
+
+### Clear Registry Before Syncing
+
+Prepare for a fresh sync from another source:
+
+```bash
+typed-fetch clean --registry
+# Now sync or observe new requests
+```
+
+### Pre-build Cleanup
+
+Ensure fresh types in build scripts:
+
+```json
+{
+  "scripts": {
+    "prebuild": "typed-fetch clean --generated",
+    "build": "typed-fetch generate && tsc"
+  }
+}
+```
+
+## Safety Features
+
+### Non-existent Files
+
+The command safely handles missing files:
+
+```bash
+$ typed-fetch clean --generated
+Clean complete.
+# No error if file doesn't exist
+```
+
+### Force Mode
+
+The command uses `fs.rmSync` with `{ force: true }`, which:
+- Doesn't throw errors if files don't exist
+- Safely removes files without confirmation
+- Works on both files and directories
+
+<Note>
+  The clean command is safe to run multiple times and won't fail if the target files don't exist.
+</Note>
+
+## Use Cases
+
+### Development Reset
+
+When switching between feature branches with different APIs:
+
+```bash
+git checkout feature/new-api
+typed-fetch clean
+typed-fetch listen
+# Test new API endpoints
+typed-fetch generate
+```
+
+### CI/CD Fresh Build
+
+Ensure clean state in CI environments:
+
+```bash
+# .gitlab-ci.yml or GitHub Actions
+- typed-fetch clean
+- typed-fetch listen &
+- npm run test:e2e
+- typed-fetch generate
+- npm run build
+```
+
+### Troubleshooting Type Issues
+
+When types seem corrupted or inconsistent:
+
+```bash
+typed-fetch clean
+typed-fetch generate
+typed-fetch check
+```
+
+### Migration to New Version
+
+When upgrading Typed Fetch:
+
+```bash
+npm install @phumudzo/typed-fetch@latest
+typed-fetch clean
+typed-fetch generate
+```
+
+## Configuration Impact
+
+The clean command respects your configuration:
+
+```json
+{
+  "registryPath": ".api-cache/registry.json",
+  "generatedPath": "src/types/api.d.ts"
+}
+```
+
+```bash
+typed-fetch clean
+# Removes .api-cache/registry.json and src/types/api.d.ts
+```
+
+## Exit Codes
+
+- **0** - Success: Files removed or didn't exist
+- **1** - CLI error or configuration issue
+
+<Note>
+  The clean command always exits successfully (code 0) even if the target files don't exist. This makes it safe to use in scripts without error handling.
+</Note>
+
+## Related Commands
+
+- [`typed-fetch generate`](/cli/generate) - Generate types after cleaning
+- [`typed-fetch init`](/cli/init) - Initialize new project
+- [`typed-fetch listen`](/cli/listen) - Start observing API calls after cleaning

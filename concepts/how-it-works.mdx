@@ -1,0 +1,236 @@
+---
+title: How It Works
+description: Understanding the runtime observation, shape inference, and type generation workflow
+---
+
+Typed Fetch automatically generates TypeScript types from your runtime API responses through a three-phase workflow: observation, inference, and generation.
+
+## The Three-Phase Workflow
+
+### 1. Runtime Observation
+
+When you make API calls using `typedFetch`, the library automatically observes each response:
+
+```typescript
+const result = await typedFetch(
+  'https://api.example.com/users/123',
+  { method: 'GET' },
+  { endpointKey: 'GET /users/:id' }
+);
+```
+
+During this call, Typed Fetch:
+- Executes the normal `fetch` request
+- Clones the response to inspect the data
+- Checks if the content type is JSON
+- Infers the shape of the response data
+- Records the observation in the registry
+
+<Note>
+Observation failures never block your requests. The observation logic is wrapped in a try-catch to ensure your application continues to work even if shape tracking fails.
+</Note>
+
+### 2. Shape Inference
+
+The `inferShape` function analyzes runtime values and builds a structural representation:
+
+```typescript src/core/shape.ts
+export function inferShape(
+  value: unknown,
+  config: Pick<TypedFetchConfig, "maxDepth" | "maxArraySample" | "ignoreFieldNames">,
+  depth = 0
+): ShapeNode
+```
+
+#### Shape Node Types
+
+The library uses a discriminated union of shape nodes:
+
+```typescript src/core/types.ts
+export type ShapeNode =
+  | { kind: "void" }
+  | { kind: "unknown" }
+  | { kind: "null" }
+  | { kind: "boolean" }
+  | { kind: "number" }
+  | { kind: "string" }
+  | { kind: "array"; items: ShapeNode }
+  | { kind: "object"; fields: Record<string, ObjectField> }
+  | { kind: "union"; variants: ShapeNode[] };
+```
+
+#### Inference Rules
+
+**Primitives**: Direct mapping from JavaScript types
+```typescript
+if (typeof value === "string") {
+  return { kind: "string" };
+}
+```
+
+**Arrays**: Samples up to `maxArraySample` items and merges their shapes
+```typescript
+const sample = value.slice(0, config.maxArraySample);
+let itemsShape = inferShape(sample[0], config, depth + 1);
+for (let index = 1; index < sample.length; index += 1) {
+  itemsShape = mergeShapes(
+    itemsShape,
+    inferShape(sample[index], config, depth + 1)
+  );
+}
+return { kind: "array", items: itemsShape };
+```
+
+**Objects**: Recursively infers each field, tracking optional and nullable properties
+```typescript
+const fields: Record<string, ObjectField> = {};
+for (const [fieldName, fieldValue] of entries) {
+  if (config.ignoreFieldNames.includes(fieldName.toLowerCase())) {
+    continue;
+  }
+  
+  const optional = fieldValue === undefined || undefined;
+  const nullable = fieldValue === null || undefined;
+  fields[fieldName] = {
+    shape: inferShape(fieldValue, config, depth + 1),
+    optional,
+    nullable,
+  };
+}
+```
+
+**Depth Protection**: Prevents infinite recursion
+```typescript
+if (depth > config.maxDepth) {
+  return { kind: "unknown" };
+}
+```
+
+### 3. Registry Storage
+
+Observations are stored in a registry that tracks endpoints, status codes, and their response shapes:
+
+```typescript src/core/types.ts
+export type Registry = {
+  version: number;
+  endpoints: Record<string, EndpointBucket>;
+};
+
+export type EndpointBucket = {
+  responses: Record<string, ShapeNode>;
+  meta: {
+    seenCount: number;
+    lastSeenAt: string;
+    observedPaths?: string[];
+  };
+};
+```
+
+The `observeShape` function merges new observations with existing shapes:
+
+```typescript src/core/registry.ts
+export function observeShape(args: {
+  registry: Registry;
+  endpointKey: string;
+  status: number;
+  shape: ShapeNode;
+  observedAt?: Date;
+  rawPath?: string;
+}): Registry
+```
+
+#### Shape Merging
+
+When multiple observations occur, shapes are merged intelligently:
+
+- **Same shapes**: No changes
+- **Different primitives**: Creates a union type
+- **Objects**: Merges fields, marking fields as optional if not present in all observations
+- **Arrays**: Merges item types
+
+```typescript
+const existing = endpoint.responses[statusKey];
+endpoint.responses[statusKey] = existing
+  ? serializeShape(mergeShapes(existing, nextShape))
+  : nextShape;
+```
+
+### 4. Type Generation
+
+The `generateTypes` function reads the registry and produces TypeScript declaration files:
+
+```typescript src/generator.ts
+export function generateTypes(
+  configOverrides: Partial<TypedFetchConfig> = {},
+  options: { configPath?: string } = {}
+): {
+  outputPath: string;
+  content: string;
+  warnings: string[];
+}
+```
+
+It creates a module declaration that augments the `TypedFetchGeneratedResponses` interface:
+
+```typescript
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+    "GET /users/:id": {
+      200: { id: number; name: string; email: string; };
+      404: { error: string; };
+    };
+  }
+}
+```
+
+## Observer Modes
+
+Typed Fetch supports multiple observer modes for different environments:
+
+| Mode | Environment | Storage |
+|------|-------------|----------|
+| `auto` | Detects runtime | File (Node.js) or localStorage (Browser) |
+| `file` | Node.js | Registry file on disk |
+| `localStorage` | Browser | Browser localStorage |
+| `none` | Any | No observation |
+
+```typescript src/tFetch.ts
+if (mode === "none") {
+  // Explicitly disabled.
+} else if (mode === "file" || (mode === "auto" && isNodeWritableRuntime())) {
+  queueRegistryObservation({
+    registryPath: config.registryPath,
+    observation: { ... },
+  });
+} else if (mode === "localStorage" || (mode === "auto" && hasLocalStorage())) {
+  const registry = loadBrowserRegistry(config.browserStorageKey);
+  observeShape({ registry, ... });
+  saveBrowserRegistry(config.browserStorageKey, registry);
+}
+```
+
+## Configuration Options
+
+Control the observation and inference behavior:
+
+```typescript src/core/config.ts
+const DEFAULT_CONFIG: TypedFetchConfig = {
+  registryPath: ".typed-fetch/registry.json",
+  generatedPath: "generated/typed-fetch.d.ts",
+  maxDepth: 8,
+  maxArraySample: 32,
+  ignoreFieldNames: ["password", "token", "secret", "authorization"],
+  strictPrivacyMode: true,
+  observerMode: "auto",
+  // ...
+};
+```
+
+<CardGroup cols={2}>
+  <Card title="Type Generation" icon="code" href="/concepts/type-generation">
+    Learn how types are generated from shapes
+  </Card>
+  <Card title="Privacy First" icon="shield" href="/concepts/privacy-first">
+    Understand privacy protections
+  </Card>
+</CardGroup>

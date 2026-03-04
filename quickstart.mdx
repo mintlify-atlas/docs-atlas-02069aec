@@ -1,80 +1,374 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get started with Typed Fetch in under 5 minutes"
 ---
 
-## Get started in three steps
+This guide will walk you through your first Typed Fetch implementation, from installation to generating type-safe API clients.
 
-Get your documentation site running locally and make your first customization.
+## Installation
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Install the package">
+    <CodeGroup>
+    ```bash npm
+    npm install @phumudzo/typed-fetch
+    ```
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash yarn
+    yarn add @phumudzo/typed-fetch
+    ```
 
-### Step 2: Deploy your changes
+    ```bash pnpm
+    pnpm add @phumudzo/typed-fetch
+    ```
+    </CodeGroup>
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Initialize the project">
+    Create the configuration file and set up your project:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```bash
+    npx typed-fetch init
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    This creates `typed-fetch.config.json` and adds `.typed-fetch/` to your `.gitignore`.
+  </Step>
+</Steps>
 
-### Step 3: Go live
+## Basic Usage
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+### 1. Create an API Client
 
-## Next steps
+Create a simple API client using `typedFetch`:
 
-Now that you have your docs running, explore these key features:
+```typescript
+import { typedFetch } from "@phumudzo/typed-fetch";
 
-<CardGroup cols={2}>
+export async function getTodo(todoId: number) {
+  const result = await typedFetch(
+    `https://jsonplaceholder.typicode.com/todos/${todoId}`,
+    { method: "GET" },
+    { endpointKey: "GET /todos/:id" }
+  );
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+  if (result.status === 200) {
+    return result.data;
+  }
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+  throw new Error(`Request failed with status ${result.status}`);
+}
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+The `endpointKey` is required for type generation. Use a stable key format like `METHOD /path/:param`.
 </Note>
+
+### 2. Understanding the Result Object
+
+`typedFetch` returns a `TypedFetchResult` object with these properties:
+
+<ResponseField name="endpoint" type="string">
+  The endpoint key you provided
+</ResponseField>
+
+<ResponseField name="status" type="number">
+  HTTP status code (e.g., 200, 404, 500)
+</ResponseField>
+
+<ResponseField name="ok" type="boolean">
+  `true` for success status codes (200-226), `false` otherwise
+</ResponseField>
+
+<ResponseField name="data" type="unknown">
+  Parsed response body (JSON responses only). Type narrows based on status when types are generated.
+</ResponseField>
+
+<ResponseField name="response" type="Response">
+  Raw Fetch API Response object
+</ResponseField>
+
+### 3. Run Your Application
+
+Execute your application or tests to collect API response shapes:
+
+```bash
+# Run your app
+npm run dev
+
+# Or run your tests
+npm test
+```
+
+As your code makes API calls, Typed Fetch observes response shapes and stores them in `.typed-fetch/registry.json`.
+
+<Info>
+No actual data values are stored - only the shape (structure) of responses. Privacy-first by default.
+</Info>
+
+### 4. Generate TypeScript Types
+
+Generate type definitions from observed responses:
+
+```bash
+npx typed-fetch generate
+```
+
+This creates `generated/typed-fetch.d.ts` with type definitions:
+
+```typescript
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+    "GET /todos/:id": {
+      200: { id: number; title: string; completed: boolean; userId: number };
+    };
+  }
+}
+```
+
+### 5. Enjoy Type Safety
+
+Now your `result.data` is automatically typed when you narrow by status:
+
+```typescript
+const result = await typedFetch(
+  `https://jsonplaceholder.typicode.com/todos/1`,
+  { method: "GET" },
+  { endpointKey: "GET /todos/:id" }
+);
+
+if (result.status === 200) {
+  // result.data is typed as { id: number; title: string; ... }
+  console.log(result.data.title); // ✅ Type-safe access
+}
+```
+
+## Building a Complete API Client
+
+Here's a more complete example with multiple endpoints:
+
+```typescript
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+// Get a single todo
+export async function getTodo(id: number) {
+  const result = await typedFetch(
+    `https://jsonplaceholder.typicode.com/todos/${id}`,
+    { method: "GET" },
+    { endpointKey: "GET /todos/:id" }
+  );
+
+  if (result.status === 200) {
+    return result.data;
+  }
+  throw new Error(`Failed to fetch todo: ${result.status}`);
+}
+
+// List all todos
+export async function listTodos() {
+  const result = await typedFetch(
+    "https://jsonplaceholder.typicode.com/todos",
+    { method: "GET" },
+    { endpointKey: "GET /todos" }
+  );
+
+  if (result.status === 200) {
+    return result.data;
+  }
+  throw new Error(`Failed to fetch todos: ${result.status}`);
+}
+
+// Create a new todo
+export async function createTodo(title: string, completed: boolean) {
+  const result = await typedFetch(
+    "https://jsonplaceholder.typicode.com/todos",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, completed, userId: 1 }),
+    },
+    { endpointKey: "POST /todos" }
+  );
+
+  if (result.status === 201) {
+    return result.data;
+  }
+  throw new Error(`Failed to create todo: ${result.status}`);
+}
+```
+
+## Development Workflow
+
+For the best development experience, run the listener server:
+
+```bash
+npx typed-fetch listen
+```
+
+This starts a local server that:
+- Collects observations from both Node.js and browser code
+- Auto-generates types as responses are observed
+- Enables real-time type updates while you develop
+
+<Tip>
+Add `"syncUrl": "http://127.0.0.1:43111/sync"` to your config to enable automatic syncing.
+</Tip>
+
+## CLI Commands Reference
+
+<CardGroup cols={2}>
+  <Card title="generate" icon="wand-magic-sparkles" href="/cli/generate">
+    Generate TypeScript types from registry
+  </Card>
+  <Card title="check" icon="circle-check" href="/cli/check">
+    Verify generated types are up-to-date
+  </Card>
+  <Card title="clean" icon="broom" href="/cli/clean">
+    Remove generated files and registry
+  </Card>
+  <Card title="listen" icon="tower-broadcast" href="/cli/listen">
+    Start development listener server
+  </Card>
+</CardGroup>
+
+## Browser Support
+
+Typed Fetch works in browsers with localStorage-based observation:
+
+```typescript
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+// In your React component
+async function fetchUser() {
+  const result = await typedFetch(
+    "/api/user",
+    { method: "GET" },
+    { 
+      endpointKey: "GET /api/user",
+      config: { 
+        observerMode: "localStorage",
+        syncUrl: "http://localhost:43111/sync"
+      }
+    }
+  );
+
+  if (result.status === 200) {
+    return result.data;
+  }
+}
+```
+
+Learn more in the [Browser Usage guide](/guides/browser-usage).
+
+## Common Patterns
+
+### Error Handling
+
+```typescript
+const result = await typedFetch(url, init, { endpointKey });
+
+switch (result.status) {
+  case 200:
+    return result.data;
+  case 404:
+    throw new Error("Resource not found");
+  case 401:
+    throw new Error("Unauthorized");
+  default:
+    throw new Error(`Request failed: ${result.status}`);
+}
+```
+
+### React Hook
+
+```typescript
+import { useState, useEffect } from "react";
+import { typedFetch } from "@phumudzo/typed-fetch";
+
+function useTodo(id: number) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    typedFetch(
+      `https://api.example.com/todos/${id}`,
+      { method: "GET" },
+      { endpointKey: "GET /todos/:id" }
+    ).then(result => {
+      if (result.status === 200) {
+        setData(result.data);
+      }
+      setLoading(false);
+    });
+  }, [id]);
+
+  return { data, loading };
+}
+```
+
+### Per-Request Configuration
+
+```typescript
+const result = await typedFetch(
+  url,
+  { method: "GET" },
+  {
+    endpointKey: "GET /api/data",
+    config: {
+      strictPrivacyMode: true,
+      maxDepth: 10,
+      ignoreFieldNames: ["password", "token"]
+    }
+  }
+);
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Why aren't types being generated?">
+    Make sure you:
+    1. Ran your application to collect observations
+    2. Check `.typed-fetch/registry.json` exists and has data
+    3. Run `npx typed-fetch generate` to create the types file
+    4. Restart your TypeScript server
+  </Accordion>
+
+  <Accordion title="Types don't match my API responses">
+    Types are generated from observed responses. If your API returns different shapes:
+    1. Run your app/tests to observe the new shapes
+    2. Regenerate types with `npx typed-fetch generate`
+    3. Review the registry for unexpected shape merging
+  </Accordion>
+
+  <Accordion title="How do I handle multiple response types per endpoint?">
+    Use different status codes in your type narrowing:
+    ```typescript
+    if (result.status === 200) {
+      // Success type
+    } else if (result.status === 404) {
+      // Not found type
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Can I use this with existing fetch calls?">
+    Yes! Gradually migrate by replacing `fetch()` with `typedFetch()` and adding endpoint keys.
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Core Concepts" icon="lightbulb" href="/concepts/how-it-works">
+    Learn how Typed Fetch works under the hood
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Customize your setup with advanced configuration
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/guides/cli-commands">
+    Master the CLI tools
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/typed-fetch">
+    Explore the full API
+  </Card>
+</CardGroup>

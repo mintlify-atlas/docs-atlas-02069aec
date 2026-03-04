@@ -1,0 +1,421 @@
+---
+title: typed-fetch listen
+description: Start sync listener for browser and server API observation
+---
+
+## Overview
+
+The `typed-fetch listen` command starts an HTTP server that receives API observation data from your application. It can automatically generate types as new API responses are observed.
+
+## Usage
+
+```bash
+typed-fetch listen [options]
+```
+
+## Options
+
+### `--config <path>`
+
+Specify a custom path to the configuration file.
+
+- **Type:** `string`
+- **Default:** `typed-fetch.config.json`
+
+```bash
+typed-fetch listen --config custom-config.json
+```
+
+### `--port <number>`
+
+Port number for the listener server.
+
+- **Type:** `number`
+- **Default:** `43111`
+- **Range:** `0-65535`
+
+```bash
+typed-fetch listen --port 8080
+```
+
+### `--host <host>`
+
+Host address to bind the listener to.
+
+- **Type:** `string`
+- **Default:** `127.0.0.1`
+
+```bash
+typed-fetch listen --host 0.0.0.0
+```
+
+### `--allow-network`
+
+Allow connections from non-loopback addresses.
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+```bash
+typed-fetch listen --allow-network
+```
+
+<Warning>
+  Only use `--allow-network` in trusted network environments. This allows any device on your network to send observations to the listener.
+</Warning>
+
+### `--no-generate`
+
+Disable automatic type generation after receiving observations.
+
+- **Type:** `boolean`
+- **Default:** Auto-generation is enabled
+
+```bash
+typed-fetch listen --no-generate
+```
+
+## Behavior
+
+### Server Startup
+
+When started, the listener displays a banner with connection details:
+
+```
+  _                         _    __      _       _     
+ | |_ _   _ _ __   ___  __| |  / _| ___| |_ ___| |__  
+ | __| | | | '_ \ / _ \/ _` | | |_ / _ \ __/ __| '_ \ 
+ | |_| |_| | |_) |  __/ (_| | |  _|  __/ || (__| | | |
+  \__|\__, | .__/ \___|\__,_| |_|  \___|\__\___|_| |_|
+      |___/|_|                                          
+
+╭───────────────────────────────────────────────────╮
+│                                                   │
+│   Mode      Listener                             │
+│   Sync URL  http://127.0.0.1:43111/sync         │
+│   Scope     Localhost-only                       │
+│   Typegen   Auto-generate on sync               │
+│   Health    http://127.0.0.1:43111/health       │
+│                                                   │
+│   Press Ctrl+C to stop listener.                 │
+│                                                   │
+╰───────────────────────────────────────────────────╯
+```
+
+### API Endpoints
+
+#### `POST /sync`
+
+Receives API observation data from your application.
+
+**Request body formats:**
+
+```typescript
+// Single observation
+{
+  "type": "observation",
+  "observation": {
+    "endpointKey": "GET /api/users",
+    "status": 200,
+    "shape": { /* response shape */ },
+    "observedAt": "2026-03-04T12:00:00.000Z"
+  }
+}
+
+// Full registry sync
+{
+  "type": "registry",
+  "registry": { /* complete registry object */ }
+}
+```
+
+**Response:**
+```json
+{
+  "ok": true,
+  "type": "observation"
+}
+```
+
+#### `GET /health`
+
+Health check endpoint.
+
+**Response:**
+```json
+{
+  "ok": true
+}
+```
+
+### Auto-generation
+
+By default, the listener automatically generates types after receiving observations:
+
+1. **Debouncing** - Waits 200ms after the last observation
+2. **Generation** - Runs `typed-fetch generate` in the background
+3. **Error Handling** - Silently ignores generation failures to keep listener running
+
+### Security Features
+
+#### Loopback-Only Default
+
+By default, only localhost connections are allowed:
+- `127.0.0.1`
+- `::1` (IPv6 localhost)
+- `::ffff:127.*` (IPv4-mapped IPv6 localhost)
+
+#### Origin Validation
+
+CORS headers are only set for local origins:
+- `http://localhost:*`
+- `http://127.0.0.1:*`
+- `http://[::1]:*`
+
+#### Payload Size Limit
+
+Requests exceeding 5MB are rejected to prevent memory issues.
+
+## Examples
+
+### Start with Defaults
+
+```bash
+typed-fetch listen
+```
+
+Starts listener on `http://127.0.0.1:43111`
+
+### Use Custom Port
+
+```bash
+typed-fetch listen --port 3001
+```
+
+Useful when default port is in use.
+
+### Network-Accessible Listener
+
+```bash
+typed-fetch listen --host 0.0.0.0 --allow-network
+```
+
+Allows connections from any device on your network.
+
+### Manual Type Generation
+
+```bash
+typed-fetch listen --no-generate
+```
+
+Receive observations but generate types manually:
+
+```bash
+# In another terminal
+typed-fetch generate
+```
+
+### Docker Container
+
+```bash
+docker run -p 43111:43111 my-app typed-fetch listen --host 0.0.0.0 --allow-network
+```
+
+## Integration
+
+### Local Development
+
+```bash
+# Terminal 1: Start listener
+typed-fetch listen
+
+# Terminal 2: Run your app
+npm run dev
+
+# Make API requests in your app
+# Types are automatically generated
+```
+
+### Package.json Scripts
+
+```json
+{
+  "scripts": {
+    "dev": "concurrently \"typed-fetch listen\" \"vite dev\"",
+    "listen": "typed-fetch listen",
+    "listen:debug": "typed-fetch listen --no-generate"
+  }
+}
+```
+
+### Configuration Setup
+
+Set sync URL in your config:
+
+```json
+{
+  "syncUrl": "http://127.0.0.1:43111/sync",
+  "syncTimeoutMs": 1500,
+  "observerMode": "auto"
+}
+```
+
+Client automatically syncs when this is configured.
+
+### CI/CD Pipeline
+
+```yaml
+# GitHub Actions
+name: E2E Tests
+on: [push]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+      - run: npm ci
+      
+      # Start listener in background
+      - run: typed-fetch listen &
+      - run: sleep 2
+      
+      # Run tests that make API calls
+      - run: npm run test:e2e
+      
+      # Generate types from observations
+      - run: typed-fetch generate
+      
+      # Verify types are up-to-date
+      - run: typed-fetch check
+```
+
+## Troubleshooting
+
+### Port Already in Use
+
+```bash
+$ typed-fetch listen
+Failed to start listener: listen EADDRINUSE: address already in use :::43111
+```
+
+**Solution:** Use a different port
+
+```bash
+typed-fetch listen --port 43112
+```
+
+### Connection Refused
+
+**Symptom:** Client can't connect to listener
+
+**Check:**
+1. Listener is running
+2. Port matches between listener and client config
+3. Firewall allows the port
+4. Using `--allow-network` if needed
+
+### Invalid Port
+
+```bash
+$ typed-fetch listen --port 99999
+Invalid port "99999"
+```
+
+**Solution:** Use port in range 0-65535
+
+### Observations Not Received
+
+**Check:**
+1. `syncUrl` is configured in client config
+2. `observerMode` is not set to `"none"`
+3. Client is making actual fetch requests
+4. Network connectivity between client and listener
+
+## Advanced Usage
+
+### Multiple Environments
+
+```bash
+# Development
+typed-fetch listen --port 43111
+
+# Staging
+typed-fetch listen --port 43112 --config staging.config.json
+
+# Production (observe only, don't generate)
+typed-fetch listen --port 43113 --no-generate --allow-network
+```
+
+### Docker Compose
+
+```yaml
+version: '3'
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - TYPED_FETCH_SYNC_URL=http://typed-fetch-listener:43111/sync
+  
+  typed-fetch-listener:
+    image: node:18
+    working_dir: /app
+    volumes:
+      - .:/app
+    command: npm run typed-fetch:listen
+    ports:
+      - "43111:43111"
+    environment:
+      - HOST=0.0.0.0
+```
+
+### Remote Development
+
+Listen on VPS for team-wide type collection:
+
+```bash
+# On VPS
+typed-fetch listen --host 0.0.0.0 --allow-network --port 43111
+
+# In client config
+{
+  "syncUrl": "http://dev-server.company.com:43111/sync"
+}
+```
+
+<Warning>
+  For remote listeners, use proper network security (VPN, SSH tunneling, or firewall rules) instead of exposing the listener publicly.
+</Warning>
+
+## Performance
+
+### Memory Usage
+
+- **Base:** ~30-50MB
+- **Per observation:** ~1-2KB
+- **Payload limit:** 5MB per request
+
+### Debounce Timing
+
+Type generation is debounced by 200ms to batch rapid observations:
+
+```
+Observation 1 → Wait 200ms
+Observation 2 → Reset timer → Wait 200ms
+Observation 3 → Reset timer → Wait 200ms
+(200ms passes) → Generate types once
+```
+
+## Exit Codes
+
+- **0** - Graceful shutdown (Ctrl+C)
+- **1** - Failed to start (port in use, invalid config, etc.)
+
+## Related Commands
+
+- [`typed-fetch generate`](/cli/generate) - Manually generate types
+- [`typed-fetch init`](/cli/init) - Initialize configuration
+- [`typed-fetch clean`](/cli/clean) - Clear observations

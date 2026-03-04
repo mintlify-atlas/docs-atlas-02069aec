@@ -1,0 +1,465 @@
+---
+title: Type Generation
+description: Deep dive into how TypeScript types are generated from observed shapes and the registry system
+---
+
+Typed Fetch generates TypeScript declaration files from the runtime observations stored in the registry. This process transforms shape nodes into precise TypeScript types.
+
+## The Registry System
+
+### Registry Structure
+
+The registry is a JSON file that stores all observed endpoint shapes:
+
+```typescript src/core/types.ts
+export type Registry = {
+  version: number;
+  endpoints: Record<string, EndpointBucket>;
+};
+
+export type EndpointBucket = {
+  responses: Record<string, ShapeNode>;
+  meta: {
+    seenCount: number;
+    lastSeenAt: string;
+    observedPaths?: string[];
+  };
+};
+```
+
+**Example Registry:**
+```json
+{
+  "version": 2,
+  "endpoints": {
+    "GET /users/:id": {
+      "responses": {
+        "200": {
+          "kind": "object",
+          "fields": {
+            "id": { "shape": { "kind": "number" } },
+            "name": { "shape": { "kind": "string" } },
+            "email": { "shape": { "kind": "string" } }
+          }
+        },
+        "404": {
+          "kind": "object",
+          "fields": {
+            "error": { "shape": { "kind": "string" } }
+          }
+        }
+      },
+      "meta": {
+        "seenCount": 42,
+        "lastSeenAt": "2026-03-04T20:00:00.000Z",
+        "observedPaths": ["/users/123", "/users/456"]
+      }
+    }
+  }
+}
+```
+
+### Registry Operations
+
+#### Loading and Saving
+
+```typescript src/core/registry.ts
+export function loadRegistry(path: string): Registry {
+  const fs = require("fs") as typeof import("fs");
+  if (!fs.existsSync(path)) {
+    return createEmptyRegistry();
+  }
+  
+  try {
+    const raw = fs.readFileSync(path, "utf8");
+    return coerceRegistry(JSON.parse(raw));
+  } catch {
+    backupCorruptRegistry(path);
+    return createEmptyRegistry();
+  }
+}
+
+export function saveRegistry(path: string, registry: Registry): void {
+  const fs = require("fs") as typeof import("fs");
+  ensureDir(dirname(path));
+  
+  const serialized = `${stableStringify(registry)}\n`;
+  const tmpPath = `${path}.tmp`;
+  fs.writeFileSync(tmpPath, serialized, "utf8");
+  fs.renameSync(tmpPath, path);
+}
+```
+
+<Note>
+The registry uses atomic writes (write to `.tmp` then rename) to prevent corruption during concurrent access.
+</Note>
+
+#### Concurrency Control
+
+The registry system uses file-based locking to handle concurrent writes:
+
+```typescript src/core/registry.ts
+function withRegistryLock<T>(registryPath: string, fn: () => T): T {
+  const fs = require("fs") as typeof import("fs");
+  const lockPath = `${registryPath}.lock`;
+  const start = Date.now();
+  const timeoutMs = 1500;
+  let lockFd: number | null = null;
+  
+  while (Date.now() - start < timeoutMs) {
+    try {
+      ensureDir(dirname(registryPath));
+      lockFd = fs.openSync(lockPath, "wx");
+      break;
+    } catch {
+      sleepMs(20);
+    }
+  }
+  
+  if (lockFd === null) {
+    throw new Error(`Could not acquire registry lock for ${registryPath}`);
+  }
+  
+  try {
+    return fn();
+  } finally {
+    try {
+      fs.closeSync(lockFd);
+    } catch {
+      // best effort
+    }
+    fs.rmSync(lockPath, { force: true });
+  }
+}
+```
+
+## Shape to TypeScript Conversion
+
+### The Conversion Function
+
+```typescript src/core/shape.ts
+export function shapeToTypeScript(shape: ShapeNode): string {
+  switch (shape.kind) {
+    case "void":
+      return "void";
+    case "unknown":
+      return "unknown";
+    case "null":
+      return "null";
+    case "boolean":
+      return "boolean";
+    case "number":
+      return "number";
+    case "string":
+      return "string";
+    case "array":
+      return `Array<${shapeToTypeScript(shape.items)}>`;
+    case "object": {
+      const fields = Object.keys(shape.fields)
+        .sort((a, b) => a.localeCompare(b))
+        .map((fieldName) => {
+          const field = shape.fields[fieldName];
+          const optional = field.optional ? "?" : "";
+          const nullable = field.nullable ? " | null" : "";
+          return `${JSON.stringify(fieldName)}${optional}: ${shapeToTypeScript(
+            field.shape
+          )}${nullable};`;
+        });
+      return `{ ${fields.join(" ")} }`;
+    }
+    case "union": {
+      const variants = uniqueVariants(shape.variants).map((variant) =>
+        shapeToTypeScript(variant)
+      );
+      return variants.join(" | ");
+    }
+    default:
+      return "unknown";
+  }
+}
+```
+
+### Type Generation Examples
+
+#### Primitive Types
+```typescript
+{ kind: "string" }  →  "string"
+{ kind: "number" }  →  "number"
+{ kind: "boolean" } →  "boolean"
+```
+
+#### Object Types
+```typescript
+{
+  kind: "object",
+  fields: {
+    name: { shape: { kind: "string" } },
+    age: { shape: { kind: "number" }, optional: true }
+  }
+}
+→
+{ "name": string; "age"?: number; }
+```
+
+#### Array Types
+```typescript
+{
+  kind: "array",
+  items: { kind: "string" }
+}
+→
+Array<string>
+```
+
+#### Union Types
+```typescript
+{
+  kind: "union",
+  variants: [
+    { kind: "string" },
+    { kind: "number" }
+  ]
+}
+→
+string | number
+```
+
+#### Nullable Fields
+```typescript
+{
+  kind: "object",
+  fields: {
+    email: { 
+      shape: { kind: "string" },
+      nullable: true
+    }
+  }
+}
+→
+{ "email": string | null; }
+```
+
+## The Generation Process
+
+### Main Generator Function
+
+```typescript src/generator.ts
+export function generateTypes(
+  configOverrides: Partial<TypedFetchConfig> = {},
+  options: { configPath?: string } = {}
+): {
+  outputPath: string;
+  content: string;
+  warnings: string[];
+} {
+  const config = loadConfig(configOverrides, options);
+  const registry = loadRegistry(config.registryPath);
+  
+  const endpoints = renderEndpointResponses(registry);
+  const content = `/* eslint-disable */
+/* This file is auto-generated by @phumudzo/typed-fetch. Do not edit manually. */
+
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+${endpoints}
+  }
+}
+
+export {};
+`;
+  
+  writeFile(config.generatedPath, content);
+  const warnings: string[] = [];
+  for (const [endpointKey, endpoint] of stableSortedEntries(registry.endpoints)) {
+    const observedPaths = endpoint.meta.observedPaths ?? [];
+    if (observedPaths.length > 1) {
+      warnings.push(
+        `Potential endpoint-key collision for "${endpointKey}": ${observedPaths.join(", ")}`,
+      );
+    }
+  }
+  
+  return { outputPath: config.generatedPath, content, warnings };
+}
+```
+
+### Rendering Endpoint Responses
+
+```typescript src/generator.ts
+function renderEndpointResponses(registry: Registry): string {
+  const endpointLines: string[] = [];
+  
+  for (const [endpointKey, endpoint] of stableSortedEntries(
+    registry.endpoints,
+  )) {
+    const statusLines: string[] = [];
+    for (const [status, shape] of stableSortedEntries(endpoint.responses)) {
+      statusLines.push(
+        `      ${status}: ${shapeToTypeScript(getShapeOrUnknown(shape))};`,
+      );
+    }
+    endpointLines.push(
+      `    ${JSON.stringify(endpointKey)}: {\n${statusLines.join("\n")}\n    };`,
+    );
+  }
+  
+  return endpointLines.join("\n");
+}
+```
+
+### Generated Output Example
+
+```typescript generated/typed-fetch.d.ts
+/* eslint-disable */
+/* This file is auto-generated by @phumudzo/typed-fetch. Do not edit manually. */
+
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+    "GET /users/:id": {
+      200: { "id": number; "name": string; "email": string; };
+      404: { "error": string; };
+    };
+    "POST /users": {
+      201: { "id": number; "name": string; "email": string; };
+      400: { "error": string; "fields"?: Array<string>; };
+    };
+  }
+}
+
+export {};
+```
+
+## Shape Merging
+
+### Merging Strategy
+
+When the same endpoint is observed multiple times with different shapes, they are merged:
+
+```typescript src/core/shape.ts
+export function mergeShapes(left: ShapeNode, right: ShapeNode): ShapeNode {
+  if (shapeKey(left) === shapeKey(right)) {
+    return left;
+  }
+  
+  if (left.kind === "union" || right.kind === "union") {
+    return mergeUnionWith(left, right);
+  }
+  
+  if (left.kind === "object" && right.kind === "object") {
+    const allFieldNames = new Set([
+      ...Object.keys(left.fields),
+      ...Object.keys(right.fields),
+    ]);
+    const mergedFields: Record<string, ObjectField> = {};
+    
+    for (const fieldName of Array.from(allFieldNames).sort((a, b) => a.localeCompare(b))) {
+      const leftField = left.fields[fieldName];
+      const rightField = right.fields[fieldName];
+      
+      if (leftField && rightField) {
+        mergedFields[fieldName] = mergeObjectFields(leftField, rightField);
+      } else if (leftField) {
+        mergedFields[fieldName] = { ...leftField, optional: true };
+      } else if (rightField) {
+        mergedFields[fieldName] = { ...rightField, optional: true };
+      }
+    }
+    
+    return { kind: "object", fields: mergedFields };
+  }
+  
+  if (left.kind === "array" && right.kind === "array") {
+    return {
+      kind: "array",
+      items: mergeShapes(left.items, right.items),
+    };
+  }
+  
+  return normalizeUnion({ kind: "union", variants: [left, right] });
+}
+```
+
+### Merge Examples
+
+**Objects with different fields:**
+```typescript
+{ name: string } + { age: number }
+→
+{ name?: string; age?: number }
+```
+
+**Objects with same fields:**
+```typescript
+{ id: number } + { id: number }
+→
+{ id: number }
+```
+
+**Different types:**
+```typescript
+string + number
+→
+string | number
+```
+
+## Collision Detection
+
+The generator warns about potential endpoint key collisions:
+
+```typescript src/generator.ts
+for (const [endpointKey, endpoint] of stableSortedEntries(registry.endpoints)) {
+  const observedPaths = endpoint.meta.observedPaths ?? [];
+  if (observedPaths.length > 1) {
+    warnings.push(
+      `Potential endpoint-key collision for "${endpointKey}": ${observedPaths.join(", ")}`,
+    );
+  }
+}
+```
+
+<Warning>
+If you see collision warnings, review your `dynamicSegmentPatterns` configuration to ensure proper endpoint key normalization.
+</Warning>
+
+## Type Checking
+
+Verify generated types match the current registry:
+
+```typescript src/generator.ts
+export function checkTypes(
+  configOverrides: Partial<TypedFetchConfig> = {},
+  options: { configPath?: string } = {}
+): {
+  ok: boolean;
+  outputPath: string;
+} {
+  const config = loadConfig(configOverrides, options);
+  const registry = loadRegistry(config.registryPath);
+  const endpoints = renderEndpointResponses(registry);
+  const expected = `/* eslint-disable */
+/* This file is auto-generated by @phumudzo/typed-fetch. Do not edit manually. */
+
+declare module "@phumudzo/typed-fetch" {
+  interface TypedFetchGeneratedResponses {
+${endpoints}
+  }
+}
+
+export {};
+`;
+  const actual = readFile(config.generatedPath);
+  return {
+    ok: actual === expected,
+    outputPath: config.generatedPath,
+  };
+}
+```
+
+<CardGroup cols={2}>
+  <Card title="How It Works" icon="gears" href="/concepts/how-it-works">
+    Learn about the complete workflow
+  </Card>
+  <Card title="Status-Aware Types" icon="code-branch" href="/concepts/status-aware-types">
+    Understand status-aware result types
+  </Card>
+</CardGroup>
